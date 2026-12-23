@@ -27,9 +27,7 @@ const tradeClient = window.supabase?.createClient(window.SUPABASE_URL, window.SU
   auth: { persistSession: true, autoRefreshToken: true }
 });
 let tradeLoading = false;
-let tradeCode = '';
 let pendingListingCard = null;
-let pendingTransfer = null;
 async function ensureTradeAccount() {
   if (!tradeClient) throw new Error('Supabase client is not configured');
   let {data:{session}} = await tradeClient.auth.getSession();
@@ -46,6 +44,10 @@ function tradeError(error) {
   if (/anonymous|sign.?ups.*disabled/i.test(msg)) return 'Supabase: zapni Anonymous sign-ins v Authentication → Providers.';
   if (/function|schema cache|relation|does not exist/i.test(msg)) return 'V Supabase ještě spusť soubor supabase-setup.sql v SQL Editoru.';
   return `Trade error: ${msg}`;
+}
+async function syncTradeWallet() {
+  try { await ensureTradeAccount(); if (tab === 'account') render(); }
+  catch(error) { toast(tradeError(error)); }
 }
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(S)); }
@@ -119,7 +121,6 @@ function openModal(html, fullScreen = false) {
 function closeModal() {
   battleRun++;
   pendingListingCard = null;
-  pendingTransfer = null;
   $('#modal').classList.add('hidden');
   $('#modal').classList.remove('trade-fullscreen');
   $('#modal').innerHTML = '';
@@ -174,7 +175,7 @@ const screens = {
       <p class="muted" style="margin-top:10px">All coins are earned in the game. Sell cards or win battles to get more.</p>`;
   },
   market() {
-    return `<h2>Trades</h2><p class="muted" style="margin-bottom:10px">Coins for trades: 🪙${S.coins}. Trades transfer cards and coins between players.</p>
+    return `<h2>Card market</h2><p class="muted" style="margin-bottom:10px">Buy and sell cards using your trade coins: 🪙${S.coins}.</p>
       <div class="row" style="margin-bottom:10px"><button class="btn" data-act="marketrefresh">Refresh listings</button>
         <button class="btn alt" data-act="marketlist">List a card</button></div>
       <div id="marketListings" class="shop"><p class="muted">${tradeLoading ? 'Loading trades…' : 'Press Refresh listings to load the marketplace.'}</p></div>`;
@@ -189,9 +190,10 @@ const screens = {
       <div class="row center" style="margin-bottom:14px">
         <button class="btn alt" data-act="pickteam">Choose team</button>
         <button class="btn alt" data-act="best">Best team</button></div>
-      ${ARENAS.map((a, i) => `<div class="panel row"><div style="margin-right:auto"><b>${a.name}</b>
-        <div class="muted">Enemies Lv ${a.lvl[0]}–${a.lvl[1]} · Win 🪙${a.coins} · ${a.xp} XP</div></div>
-        <button class="btn" data-fight="${i}" ${team.length ? '' : 'disabled'}>Fight</button></div>`).join('')}
+      <h3>Battle routes · ${ARENAS.length} challenges</h3>
+      <div class="arena-list">${ARENAS.map((a, i) => `<div class="panel row"><div style="margin-right:auto"><b>${a.name}${a.boss ? ' · BOSS' : ''}</b>
+        <div class="muted">${a.boss ? 'Boss duel' : `${a.size} opponents`} · Lv ${a.lvl[0]}–${a.lvl[1]} · 🪙${a.coins} · ${a.xp} XP</div></div>
+        <button class="btn" data-fight="${i}" ${team.length ? '' : 'disabled'}>Fight</button></div>`).join('')}</div>
       <div class="panel muted"><b>Element strengths (1.5× damage)</b><br>
         ${Object.values(ELEMENTS).map(e => `${e.icon} ${e.name} → ${e.strong.map(k => ELEMENTS[k].icon).join(' ')}`).join('<br>')}</div>`;
   },
@@ -205,9 +207,7 @@ const screens = {
         <div><b>${S.stats.opened}</b>Packs opened</div><div><b>${S.cards.length}</b>Cards owned</div>
         <div><b>${S.stats.wins}</b>Battles won</div><div><b>${S.stats.losses}</b>Battles lost</div>
         <div><b>${S.seen.length}/${SPECIES.length}</b>Discovered</div><div><b>${best ? byId(best.sp).name : '—'}</b>Strongest card</div></div>
-      <h3>Trade wallet</h3><div class="panel"><b>🪙 ${S.coins} trade coins</b>
-        <div id="tradeAccountInfo" class="muted" style="margin:6px 0">${tradeCode ? `Your account code: <b>${esc(tradeCode)}</b> <button class="btn alt" data-act="copytradecode">Copy</button>` : 'Load your trade account to view your account code and send coins.'}</div>
-        <div class="row"><button class="btn alt" data-act="tradeaccount">Load trade account</button><button class="btn" data-act="transfercoins">Send coins</button></div></div>
+      <h3>Trade wallet</h3><div class="panel"><b>🪙 ${S.coins} coins available for card trades</b><div class="muted" style="margin-top:5px">Earn coins from battles and use them in the card market.</div></div>
       <h3>Collection</h3>
       <div class="grid">${SPECIES.map(sp => {
         const got = S.seen.includes(sp.id);
@@ -289,8 +289,17 @@ function sell(ids) {
 const ARENAS = [
   {name:'🌱 Training Meadow', lvl:[1,3],   odds:[100,0,0,0,0], size:2, coins:40,  xp:30},
   {name:'🌲 Deep Forest',     lvl:[4,9],   odds:[30,60,10,0,0], size:3, coins:90,  xp:60},
+  {name:'🔥 Ember Caverns',   lvl:[8,15],  odds:[25,40,25,8,2], size:3, coins:150, xp:100},
   {name:'⛰️ Stone Peak',      lvl:[10,18], odds:[0,15,65,20,0], size:3, coins:180, xp:120},
-  {name:'👑 Mythic Temple',   lvl:[22,32], odds:[0,0,10,55,35], size:3, coins:420, xp:260}
+  {name:'❄️ Frozen Reach',    lvl:[14,22], odds:[10,30,35,20,5], size:3, coins:220, xp:145},
+  {name:'🌊 Sunken Kingdom',  lvl:[18,27], odds:[5,20,35,30,10], size:4, coins:300, xp:185},
+  {name:'⚡ Storm Spire',     lvl:[22,30], odds:[0,15,35,35,15], size:3, coins:360, xp:220},
+  {name:'👑 Mythic Temple',   lvl:[22,32], odds:[0,0,10,55,35], size:3, coins:420, xp:260},
+  {name:'🌑 Shadow Rift',     lvl:[28,36], odds:[0,5,20,40,35], size:4, coins:460, xp:270},
+  {name:'🌈 Crystal Colosseum',lvl:[34,42],odds:[0,0,15,40,45], size:4, coins:600, xp:330},
+  {name:'🌌 Celestial Summit',lvl:[40,48], odds:[0,0,5,35,60], size:4, coins:780, xp:400},
+  {name:'🐉 Ancient Dragon',  lvl:[45,50], odds:[0,0,0,15,85], size:1, coins:1250, xp:600, boss:true},
+  {name:'🌋 Worldbreaker',    lvl:[48,50], odds:[0,0,0,5,95], size:1, coins:1800, xp:800, boss:true}
 ];
 function teamPicker() {
   const list = S.cards.slice().sort((a, b) => power(b) - power(a));
@@ -306,7 +315,11 @@ function fight(i) {
   if (!mine.length) return;
   const make = c => ({c, sp: byId(c.sp), max: stats(c).hp, hp: stats(c).hp});
   const me = mine.map(make);
-  const foe = Array.from({length: A.size}, () => make({sp: randomSpecies(pickRarity(A.odds)).id, lvl: rnd(...A.lvl), finish:'normal'}));
+  const foe = Array.from({length: A.size}, (_, index) => {
+    const boss = A.boss && index === A.size - 1;
+    const sp = randomSpecies(boss ? RARITIES.length - 1 : pickRarity(A.odds));
+    return make({sp:sp.id, lvl:boss ? A.lvl[1] : rnd(...A.lvl), finish:boss ? 'shiny' : 'normal'});
+  });
   openModal(`<h2>${A.name}</h2><div class="arena"><div id="me"></div><b>VS</b><div id="foe"></div></div>
     <div class="log" id="log">Get ready!</div><div class="row center" id="bbtn">
     <button class="btn alt" data-act="skip">Skip</button><button class="btn alt" data-act="close">Run away</button></div>`);
@@ -387,63 +400,7 @@ async function refreshMarket() {
   } catch (error) { const host = $('#marketListings'); if (host) host.innerHTML = `<p class="muted">${esc(tradeError(error))}</p>`; }
   finally { tradeLoading = false; }
 }
-async function loadTradeAccount() {
-  try {
-    await ensureTradeAccount();
-    const [{data:code,error:codeError},{data:balance,error:balanceError}] = await Promise.all([
-      tradeClient.rpc('trade_my_code'), tradeClient.rpc('trade_balance')
-    ]);
-    if (codeError) throw codeError; if (balanceError) throw balanceError;
-    tradeCode = String(code || ''); S.coins = Number(balance)||0; save();
-    const host = $('#tradeAccountInfo'); if (host) host.innerHTML = `Your account code: <b>${esc(tradeCode)}</b> <button class="btn alt" data-act="copytradecode">Copy</button>`;
-    render(); toast('Trade wallet loaded');
-  } catch(error) { toast(tradeError(error)); }
-}
-function showTransferForm() {
-  if (!tradeCode) return loadTradeAccount().then(() => { if (tradeCode) showTransferForm(); });
-  openModal(`<div class="trade-head"><button class="trade-back" data-act="close" aria-label="Back">←</button><div><h2>Send coins</h2><p class="muted">Transfer to another player's wallet</p></div></div>
-    <div class="trade-balance"><span>Available balance</span><b>🪙 ${S.coins.toLocaleString()}</b></div>
-    <label class="trade-field">Recipient's account code<input id="transferRecipient" type="text" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Enter 12-character code" required></label>
-    <label class="trade-field">Amount<input id="transferAmount" type="number" min="1" max="1000000" step="1" inputmode="numeric" placeholder="0" required></label>
-    <div class="trade-quick"><span>Quick amount</span><div class="row"><button class="chip-btn" data-transfer-amount="25">25</button><button class="chip-btn" data-transfer-amount="100">100</button><button class="chip-btn" data-transfer-amount="250">250</button><button class="chip-btn" data-transfer-amount="${S.coins}" ${S.coins ? '' : 'disabled'}>Max</button></div></div>
-    <p class="trade-hint">Check the code with the recipient before sending. Transfers cannot be reversed.</p>
-    <button class="btn trade-primary" data-act="reviewtransfer">Review transfer</button>`, true);
-  $('#transferRecipient')?.focus();
-}
-function reviewTradeCoins() {
-  const code = $('#transferRecipient')?.value.trim().toUpperCase() || '';
-  const amount = Number($('#transferAmount')?.value);
-  if (!/^[0-9A-F]{12}$/.test(code)) return toast('Enter a 12-character account code');
-  if (!Number.isInteger(amount) || amount < 1 || amount > 1000000) return toast('Enter a whole number from 1 to 1000000');
-  if (amount > S.coins) return toast('You do not have enough coins');
-  pendingTransfer = {code, amount};
-  openModal(`<div class="trade-head"><button class="trade-back" data-act="backtransfer" aria-label="Back">←</button><div><h2>Confirm transfer</h2><p class="muted">Review the details before sending</p></div></div>
-    <div class="transfer-review"><div><span>To account</span><b>${esc(code)}</b></div><div><span>Amount</span><b>🪙 ${amount.toLocaleString()}</b></div><div><span>Balance after</span><b>🪙 ${(S.coins-amount).toLocaleString()}</b></div></div>
-    <p class="trade-hint">This transfer is final. Make sure the account code is correct.</p>
-    <button class="btn trade-primary" data-act="confirmtransfer">Confirm and send 🪙${amount.toLocaleString()}</button>`, true);
-}
-function backToTransferForm() {
-  const prior = pendingTransfer;
-  pendingTransfer = null;
-  showTransferForm();
-  if (prior) { $('#transferRecipient').value = prior.code; $('#transferAmount').value = prior.amount; }
-}
-async function sendTradeCoins() {
-  if (!pendingTransfer) return;
-  const {code, amount} = pendingTransfer;
-  try {
-    await ensureTradeAccount();
-    const {data,error} = await tradeClient.rpc('trade_transfer', {p_recipient:code,p_amount:amount});
-    if (error) throw error;
-    S.coins = Number(data)||0; pendingTransfer = null; save(); closeModal(); render(); toast(`Sent 🪙${amount}`);
-  } catch(error) { toast(tradeError(error)); }
-}
-async function copyTradeCode() {
-  try { await navigator.clipboard.writeText(tradeCode); toast('Account code copied'); }
-  catch { toast(`Your account code is ${tradeCode}`); }
-}
 function setListingPrice(value) { const field = $('#listingPrice'); if (field) { field.value = value; field.focus(); } }
-function setTransferAmount(value) { const field = $('#transferAmount'); if (field) { field.value = value; field.focus(); } }
 async function listTradeCard() {
   if (!S.cards.length) return toast('You have no cards to trade');
   try { await ensureTradeAccount(); }
@@ -515,14 +472,7 @@ const actions = {
   },
   marketrefresh: refreshMarket,
   marketlist: listTradeCard,
-  tradeaccount: loadTradeAccount,
-  transfercoins: showTransferForm,
-  sendtransfer: sendTradeCoins,
-  reviewtransfer: reviewTradeCoins,
-  confirmtransfer: sendTradeCoins,
-  backtransfer: backToTransferForm,
   publishlisting: publishTradeListing,
-  copytradecode: copyTradeCode,
   sellmode() { sellMode = !sellMode; picked.clear(); render(); },
   sellpicked() {
     if (!confirm(`Sell ${picked.size} cards?`)) return;
@@ -588,10 +538,9 @@ document.addEventListener('click', e => {
   if (!el) return;
   const d = el.dataset;
   if (d.card && suppressCardClick) { e.preventDefault(); return; }
-  if (d.tab) { tab = d.tab; sellMode = false; picked.clear(); render(); $('#view').scrollTop = 0; if (tab === 'market') refreshMarket(); else if (tab === 'account') loadTradeAccount(); }
+  if (d.tab) { tab = d.tab; sellMode = false; picked.clear(); render(); $('#view').scrollTop = 0; if (tab === 'market') refreshMarket(); else if (tab === 'account') syncTradeWallet(); }
   else if (el.id === 'settingsBtn') settings();
   else if (d.price) setListingPrice(d.price);
-  else if (d.transferAmount) setTransferAmount(d.transferAmount);
   else if (d.filter) { filter = d.filter; render(); }
   else if (d.pack) showPack(d.pack);
   else if (d.open) openPack(d.open);
