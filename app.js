@@ -1,0 +1,420 @@
+'use strict';
+const KEY = 'wildlings-save-v1';
+const MAX_LEVEL = 50;
+const $ = s => document.querySelector(s);
+const rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+const byId = id => SPECIES.find(s => s.id === id);
+const packById = id => PACKS.find(p => p.id === id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+/* ---------- save ---------- */
+function freshSave() {
+  return {name:'Trainer', avatar:'nature0', coins:300, packs:{basic:2}, cards:[], seen:[], team:[],
+    nextId:1, lastGift:'', theme:'light', stats:{opened:0, wins:0, losses:0}};
+}
+function cleanSave(raw) {
+  const d = freshSave();
+  const s = Object.assign(d, raw);
+  s.stats = Object.assign({opened:0, wins:0, losses:0}, s.stats);
+  s.cards = (Array.isArray(s.cards) ? s.cards : []).filter(c => byId(c.sp) && FINISHES[c.finish]);
+  s.coins = Math.max(0, Number(s.coins) || 0);
+  s.team = (Array.isArray(s.team) ? s.team : []).filter(id => s.cards.some(c => c.id === id)).slice(0, 3);
+  return s;
+}
+let S;
+try { S = cleanSave(JSON.parse(localStorage.getItem(KEY)) || {}); } catch (e) { S = freshSave(); }
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(S)); }
+  catch (e) { toast('Could not save the game in this browser'); }
+  $('#coins').textContent = S.coins;
+}
+
+/* ---------- card maths ---------- */
+function stats(c) {
+  const sp = byId(c.sp), R = RARITIES[sp.rarity], m = (1 + 0.05 * (c.lvl - 1)) * FINISHES[c.finish].mult;
+  const tilt = ((sp.seed * 7) % 5 - 2) * 0.06; // some species are tankier, some hit harder
+  return {hp: Math.round(R.hp * (1 + tilt) * m), def: Math.round(R.def * (1 + tilt) * m), pow: Math.round(R.pow * (1 - tilt) * m)};
+}
+const power = c => { const s = stats(c); return s.hp + s.def * 2 + s.pow * 3; };
+const sellPrice = c => Math.round(RARITIES[byId(c.sp).rarity].sell * FINISHES[c.finish].sell);
+const xpNeed = lvl => lvl * 20;
+
+function pickRarity(odds) {
+  let r = Math.random() * odds.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < odds.length; i++) { r -= odds[i]; if (r < 0) return i; }
+  return odds.length - 1;
+}
+function rollFinish(p) {
+  const r = Math.random() * 100;
+  if (r < p.shiny) return 'shiny';
+  if (r < p.shiny + p.damaged) return 'damaged';
+  if (r < p.shiny + p.damaged + 15) return 'matte';
+  return 'normal';
+}
+function randomSpecies(rarity) {
+  const list = SPECIES.filter(s => s.rarity === rarity);
+  return list[rnd(0, list.length - 1)];
+}
+
+/* ---------- rendering helpers ---------- */
+function cardHTML(c) {
+  const sp = byId(c.sp), E = ELEMENTS[sp.el], R = RARITIES[sp.rarity], s = stats(c);
+  return `<div class="cardbox"><div class="card ${c.finish}" style="--c1:${E.c1};--c2:${E.c2};--r:${R.color}">
+    <div class="top"><span>${sp.name}</span><span>Lv ${c.lvl}</span></div>
+    <img class="art" src="${creatureArt(sp)}" alt="${sp.name}">
+    <div class="meta"><span>${E.icon} ${E.name}</span><span style="color:${R.color}">★ ${R.name}</span></div>
+    <div class="stats"><div>❤️ HP ${s.hp}</div><div>🛡️ DEF ${s.def}</div></div>
+    <div class="abil"><b><span>${sp.ability}</span><span>${s.pow}</span></b><small>${E.name} ability · ${FINISHES[c.finish].name}</small></div>
+  </div></div>`;
+}
+function slotHTML(c, extra = '') {
+  const sp = byId(c.sp);
+  return `<button class="slot ${c.finish} ${extra}" data-card="${c.id}" style="--r:${RARITIES[sp.rarity].color}"
+    title="${sp.name} · Lv ${c.lvl} · ${FINISHES[c.finish].name}">
+    <img src="${creatureArt(sp)}" alt="${sp.name}"><span class="el">${ELEMENTS[sp.el].icon}</span><span class="tag">${c.lvl}</span><span class="rar"></span></button>`;
+}
+function emptySlots(used) {
+  const view = $('#view');
+  const cols = Math.max(4, Math.floor((Math.min(view.clientWidth - 28, 860) - 20) / 64));
+  const total = Math.max(cols * 6, Math.ceil(used / cols) * cols);
+  return '<div class="slot"></div>'.repeat(total - used);
+}
+let toastTimer;
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+}
+let battleRun = 0;
+function openModal(html) {
+  $('#modal').innerHTML = `<div class="box">${html}</div>`;
+  $('#modal').classList.remove('hidden');
+}
+function closeModal() {
+  battleRun++;
+  $('#modal').classList.add('hidden');
+  $('#modal').innerHTML = '';
+  render();
+}
+
+/* ---------- screens ---------- */
+let tab = 'inventory', filter = 'all', sort = 'new', sellMode = false;
+const picked = new Set();
+
+const screens = {
+  inventory() {
+    const packs = filter === 'all' || filter === 'packs' ? PACKS.filter(p => S.packs[p.id] > 0) : [];
+    let cards = filter === 'packs' ? [] : S.cards.slice();
+    if (ELEMENTS[filter]) cards = cards.filter(c => byId(c.sp).el === filter);
+    const order = {
+      new: (a, b) => b.id - a.id,
+      rarity: (a, b) => byId(b.sp).rarity - byId(a.sp).rarity || power(b) - power(a),
+      level: (a, b) => b.lvl - a.lvl,
+      power: (a, b) => power(b) - power(a)
+    };
+    cards.sort(order[sort]);
+    const chip = (k, label) => `<button class="${filter === k ? 'on' : ''}" data-filter="${k}" aria-label="${k}">${label}</button>`;
+    return `<h2>Inventory</h2>
+      <div class="chips">${chip('all', 'All')}${chip('packs', '📦 Packs')}${chip('cards', '🃏 Cards')}
+        ${Object.entries(ELEMENTS).map(([k, e]) => chip(k, e.icon)).join('')}</div>
+      <div class="row" style="margin-bottom:10px">
+        <label>Sort <select id="sort">${['new','rarity','level','power'].map(k => `<option ${k === sort ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
+        <button class="btn alt" data-act="sellmode">${sellMode ? 'Cancel' : 'Sell several'}</button>
+        ${sellMode ? `<button class="btn" data-act="sellpicked" ${picked.size ? '' : 'disabled'}>Sell ${picked.size} for 🪙${S.cards.filter(c => picked.has(c.id)).reduce((a, c) => a + sellPrice(c), 0)}</button>` : ''}
+      </div>
+      <div class="grid">
+        ${packs.map(p => `<button class="slot pack" data-pack="${p.id}" title="${p.name}"><img src="${packArt(p)}" alt="${p.name}"><span class="tag">${S.packs[p.id]}</span></button>`).join('')}
+        ${cards.map(c => slotHTML(c, picked.has(c.id) ? 'picked' : '')).join('')}
+        ${emptySlots(packs.length + cards.length)}
+      </div>
+      <p class="muted" style="margin-top:8px">Tap a pack to open it, tap a card to see it. Cards: ${S.cards.length}</p>`;
+  },
+  shop() {
+    const ready = S.lastGift !== new Date().toDateString();
+    return `<h2>Shop</h2>
+      <div class="panel row"><div style="margin-right:auto"><b>🎁 Daily gift</b><div class="muted">150 coins and a Meadow Pack</div></div>
+        <button class="btn" data-act="gift" ${ready ? '' : 'disabled'}>${ready ? 'Claim' : 'Come back tomorrow'}</button></div>
+      <div class="shop">${PACKS.map(p => `<div class="panel">
+        <img src="${packArt(p)}" alt="">
+        <b>${p.name}</b><div class="muted">${p.cards} cards · Lv ${p.lvl[0]}–${p.lvl[1]}</div>
+        <div class="odds">${p.odds.map((o, i) => o ? `<div style="color:${RARITIES[i].color}"><span>${RARITIES[i].name}</span><b>${o}%</b></div>` : '').join('')}
+          <div><span>✨ Shiny</span><b>${p.shiny}%</b></div></div>
+        <button class="btn" data-buy="${p.id}" ${S.coins >= p.price ? '' : 'disabled'} style="margin-top:auto">Buy 🪙${p.price}</button>
+      </div>`).join('')}</div>
+      <p class="muted" style="margin-top:10px">All coins are earned in the game. Sell cards or win battles to get more.</p>`;
+  },
+  battle() {
+    const team = S.team.map(id => S.cards.find(c => c.id === id));
+    return `<h2>Battle</h2>
+      <p class="muted" style="margin-bottom:10px">Pick up to 3 cards. Winners earn coins, and your cards earn XP and level up.</p>
+      <div class="team">${[0,1,2].map(i => team[i]
+        ? `<button data-act="pickteam">${cardHTML(team[i])}</button>`
+        : '<button class="empty-card" data-act="pickteam" aria-label="Choose card">+</button>').join('')}</div>
+      <div class="row center" style="margin-bottom:14px">
+        <button class="btn alt" data-act="pickteam">Choose team</button>
+        <button class="btn alt" data-act="best">Best team</button></div>
+      ${ARENAS.map((a, i) => `<div class="panel row"><div style="margin-right:auto"><b>${a.name}</b>
+        <div class="muted">Enemies Lv ${a.lvl[0]}–${a.lvl[1]} · Win 🪙${a.coins} · ${a.xp} XP</div></div>
+        <button class="btn" data-fight="${i}" ${team.length ? '' : 'disabled'}>Fight</button></div>`).join('')}
+      <div class="panel muted"><b>Element strengths (1.5× damage)</b><br>
+        ${Object.values(ELEMENTS).map(e => `${e.icon} ${e.name} → ${e.strong.map(k => ELEMENTS[k].icon).join(' ')}`).join('<br>')}</div>`;
+  },
+  account() {
+    const best = S.cards.slice().sort((a, b) => power(b) - power(a))[0];
+    return `<h2>Account</h2>
+      <div class="panel row"><img class="avatar" src="${creatureArt(byId(S.avatar) || SPECIES[0])}" alt="Avatar">
+        <div><input type="text" id="name" maxlength="16" value="${esc(S.name)}" aria-label="Player name">
+        <div class="muted">Tap a discovered creature below to use it as your avatar.</div></div></div>
+      <div class="statgrid">
+        <div><b>${S.stats.opened}</b>Packs opened</div><div><b>${S.cards.length}</b>Cards owned</div>
+        <div><b>${S.stats.wins}</b>Battles won</div><div><b>${S.stats.losses}</b>Battles lost</div>
+        <div><b>${S.seen.length}/${SPECIES.length}</b>Discovered</div><div><b>${best ? byId(best.sp).name : '—'}</b>Strongest card</div></div>
+      <h3>Collection</h3>
+      <div class="grid">${SPECIES.map(sp => {
+        const got = S.seen.includes(sp.id);
+        return `<button class="slot ${got ? '' : 'locked'}" data-avatar="${sp.id}" title="${got ? sp.name : '???'}" style="--r:${RARITIES[sp.rarity].color}">
+          <img src="${creatureArt(sp)}" alt="${got ? sp.name : 'Unknown'}"><span class="rar"></span></button>`;
+      }).join('')}</div>`;
+  }
+};
+
+function render() {
+  document.documentElement.dataset.theme = S.theme;
+  document.querySelector('meta[name=theme-color]').content = S.theme === 'dark' ? '#19251d' : '#2f9e4f';
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  $('#view').innerHTML = `<div class="page">${screens[tab]()}</div>`;
+  $('#coins').textContent = S.coins;
+}
+
+/* ---------- packs ---------- */
+function showPack(id) {
+  const p = packById(id);
+  openModal(`<h2>${p.name}</h2><img class="big" style="width:180px" src="${packArt(p)}" alt="">
+    <div>${p.cards} cards · you have ${S.packs[id]}</div>
+    <div class="row center"><button class="btn" data-open="${id}">Open</button><button class="btn alt" data-act="close">Close</button></div>`);
+}
+let pulled = [], shown = 0;
+function openPack(id) {
+  const p = packById(id);
+  if (!(S.packs[id] > 0)) return;
+  S.packs[id]--; S.stats.opened++;
+  pulled = Array.from({length: p.cards}, () => {
+    const sp = randomSpecies(pickRarity(p.odds));
+    const c = {id: S.nextId++, sp: sp.id, lvl: rnd(p.lvl[0], p.lvl[1]), xp: 0, finish: rollFinish(p)};
+    c.isNew = !S.seen.includes(sp.id);
+    if (c.isNew) S.seen.push(sp.id);
+    return c;
+  });
+  // cards are saved before the animation, so closing the app cannot lose them
+  S.cards.push(...pulled.map(({isNew, ...c}) => c));
+  save();
+  shown = 0;
+  openModal(`<div class="opening"><img src="${packArt(p)}" alt="Opening pack"></div>`);
+  setTimeout(() => { const o = $('.opening'); if (o) o.classList.add('tear'); }, 600);
+  const run = ++battleRun;
+  setTimeout(() => { if (run === battleRun) revealNext(id); }, 1150);
+}
+function revealNext(packId) {
+  const c = pulled[shown++];
+  const last = shown === pulled.length;
+  openModal(`<div class="muted">Card ${shown} of ${pulled.length}${c.isNew ? ' · <b>NEW!</b>' : ''}</div>
+    <div class="big reveal">${cardHTML(c)}</div>
+    <div class="row center">${last
+      ? `<button class="btn" data-act="summary" data-id="${packId}">See all cards</button>`
+      : `<button class="btn" data-act="next" data-id="${packId}">Next card</button><button class="btn alt" data-act="summary" data-id="${packId}">Reveal all</button>`}</div>`);
+}
+function summary(packId) {
+  openModal(`<h2>Your new cards</h2><div class="result">${pulled.map(cardHTML).join('')}</div>
+    <div class="row center">${S.packs[packId] > 0 ? `<button class="btn" data-open="${packId}">Open another (${S.packs[packId]})</button>` : ''}
+    <button class="btn alt" data-act="close">Done</button></div>`);
+}
+
+/* ---------- card detail ---------- */
+function showCard(id) {
+  const c = S.cards.find(x => x.id === id);
+  if (!c) return;
+  openModal(`<div class="big">${cardHTML(c)}</div>
+    <div>${c.lvl >= MAX_LEVEL ? 'Max level' : `XP ${c.xp} / ${xpNeed(c.lvl)}`}</div>
+    <div class="row center"><button class="btn danger" data-sell="${c.id}">Sell 🪙${sellPrice(c)}</button>
+    <button class="btn alt" data-act="close">Close</button></div>`);
+}
+function sell(ids) {
+  const gone = S.cards.filter(c => ids.includes(c.id));
+  S.coins += gone.reduce((a, c) => a + sellPrice(c), 0);
+  S.cards = S.cards.filter(c => !ids.includes(c.id));
+  S.team = S.team.filter(i => !ids.includes(i));
+  save();
+}
+
+/* ---------- battle ---------- */
+const ARENAS = [
+  {name:'🌱 Training Meadow', lvl:[1,3],   odds:[100,0,0,0,0], size:2, coins:40,  xp:30},
+  {name:'🌲 Deep Forest',     lvl:[4,9],   odds:[30,60,10,0,0], size:3, coins:90,  xp:60},
+  {name:'⛰️ Stone Peak',      lvl:[10,18], odds:[0,15,65,20,0], size:3, coins:180, xp:120},
+  {name:'👑 Mythic Temple',   lvl:[22,32], odds:[0,0,10,55,35], size:3, coins:420, xp:260}
+];
+function teamPicker() {
+  const list = S.cards.slice().sort((a, b) => power(b) - power(a));
+  openModal(`<h2>Choose team (${S.team.length}/3)</h2>
+    ${list.length ? `<div class="grid" style="width:100%">${list.map(c => slotHTML(c, S.team.includes(c.id) ? 'picked' : '')).join('')}</div>`
+      : '<p>You have no cards yet. Open a pack first.</p>'}
+    <button class="btn" data-act="close">Done</button>`);
+  document.querySelectorAll('#modal [data-card]').forEach(el => { el.dataset.team = el.dataset.card; delete el.dataset.card; });
+}
+function fight(i) {
+  const A = ARENAS[i], run = ++battleRun;
+  const mine = S.team.map(id => S.cards.find(c => c.id === id)).filter(Boolean);
+  if (!mine.length) return;
+  const make = c => ({c, sp: byId(c.sp), max: stats(c).hp, hp: stats(c).hp});
+  const me = mine.map(make);
+  const foe = Array.from({length: A.size}, () => make({sp: randomSpecies(pickRarity(A.odds)).id, lvl: rnd(...A.lvl), finish:'normal'}));
+  openModal(`<h2>${A.name}</h2><div class="arena"><div id="me"></div><b>VS</b><div id="foe"></div></div>
+    <div class="log" id="log">Get ready!</div><div class="row center" id="bbtn">
+    <button class="btn alt" data-act="skip">Skip</button><button class="btn alt" data-act="close">Run away</button></div>`);
+  let myTurn = Math.random() < 0.5, fast = false;
+  $('#bbtn [data-act=skip]').onclick = () => { fast = true; clearTimeout(timer); step(); };
+  const draw = (side, f, left) => {
+    $('#' + side).innerHTML = `${cardHTML(f.c)}<div class="hpbar"><i style="width:${100 * f.hp / f.max}%"></i></div>
+      <small>HP ${f.hp}/${f.max} · ${left} left</small>`;
+  };
+  let a = 0, b = 0, timer;
+  draw('me', me[0], me.length); draw('foe', foe[0], foe.length);
+  function step() {
+    if (run !== battleRun) return;
+    if (a >= me.length || b >= foe.length) return finish();
+    const att = myTurn ? me[a] : foe[b], tgt = myTurn ? foe[b] : me[a];
+    const strong = ELEMENTS[att.sp.el].strong.includes(tgt.sp.el);
+    const weak = !strong && ELEMENTS[tgt.sp.el].strong.includes(att.sp.el);
+    const raw = stats(att.c).pow * (strong ? 1.5 : weak ? 0.75 : 1) * (0.85 + Math.random() * 0.3);
+    const dmg = Math.max(4, Math.round(raw * 60 / (60 + stats(tgt.c).def)));
+    tgt.hp = Math.max(0, tgt.hp - dmg);
+    const side = myTurn ? 'foe' : 'me';
+    draw(side, tgt, myTurn ? foe.length - b : me.length - a);
+    $('#' + side).classList.remove('hit'); void $('#' + side).offsetWidth; $('#' + side).classList.add('hit');
+    $('#log').innerHTML = `<b>${att.sp.name}</b> uses ${att.sp.ability}: −${dmg}${strong ? ' · Super effective!' : weak ? ' · Not very effective' : ''}`;
+    if (tgt.hp === 0) {
+      if (myTurn) { if (++b < foe.length) draw('foe', foe[b], foe.length - b); }
+      else if (++a < me.length) draw('me', me[a], me.length - a);
+    }
+    myTurn = !myTurn;
+    if (fast) step(); else timer = setTimeout(step, 750);
+  }
+  function finish() {
+    const won = b >= foe.length;
+    const coins = won ? A.coins : 10, xp = won ? A.xp : Math.round(A.xp / 6);
+    S.coins += coins;
+    S.stats[won ? 'wins' : 'losses']++;
+    const ups = [];
+    mine.forEach(c => {
+      if (!S.cards.includes(c) || c.lvl >= MAX_LEVEL) return;
+      c.xp += xp;
+      const from = c.lvl;
+      while (c.lvl < MAX_LEVEL && c.xp >= xpNeed(c.lvl)) { c.xp -= xpNeed(c.lvl); c.lvl++; }
+      if (c.lvl > from) ups.push(`${byId(c.sp).name} → Lv ${c.lvl}`);
+    });
+    save();
+    $('#log').innerHTML = `<h2>${won ? '🏆 Victory!' : '💀 Defeat'}</h2>+🪙${coins} · +${xp} XP${ups.length ? '<br>⬆️ ' + ups.join(', ') : ''}`;
+    $('#bbtn').innerHTML = `<button class="btn" data-fight="${i}">Fight again</button><button class="btn alt" data-act="close">Close</button>`;
+  }
+  timer = setTimeout(step, 800);
+}
+
+/* ---------- settings ---------- */
+function settings() {
+  openModal(`<h2>Settings</h2>
+    <div class="row center">
+      <button class="btn ${S.theme === 'light' ? '' : 'alt'}" data-theme-set="light">☀️ Light mode</button>
+      <button class="btn ${S.theme === 'dark' ? '' : 'alt'}" data-theme-set="dark">🌙 Dark mode</button></div>
+    <h3>Backup</h3><textarea id="backup" placeholder="Save code"></textarea>
+    <div class="row center"><button class="btn alt" data-act="export">Create save code</button>
+      <button class="btn alt" data-act="import">Load save code</button></div>
+    <button class="btn danger" data-act="reset">Reset game</button>
+    <button class="btn" data-act="close">Close</button>`);
+}
+
+/* ---------- events ---------- */
+const actions = {
+  close: closeModal,
+  next: el => revealNext(el.dataset.id),
+  summary: el => summary(el.dataset.id),
+  skip: () => {},
+  gift() {
+    const today = new Date().toDateString();
+    if (S.lastGift === today) return;
+    S.lastGift = today; S.coins += 150; S.packs.basic = (S.packs.basic || 0) + 1;
+    save(); render(); toast('Gift claimed: 150 coins and a Meadow Pack');
+  },
+  sellmode() { sellMode = !sellMode; picked.clear(); render(); },
+  sellpicked() {
+    if (!confirm(`Sell ${picked.size} cards?`)) return;
+    sell([...picked]); picked.clear(); sellMode = false; render();
+  },
+  pickteam: teamPicker,
+  best() {
+    S.team = S.cards.slice().sort((a, b) => power(b) - power(a)).slice(0, 3).map(c => c.id);
+    save(); render();
+    if (!S.team.length) toast('Open a pack first');
+  },
+  export() {
+    const box = $('#backup');
+    box.value = btoa(unescape(encodeURIComponent(JSON.stringify(S))));
+    box.select();
+  },
+  import() {
+    try {
+      const data = JSON.parse(decodeURIComponent(escape(atob($('#backup').value.trim()))));
+      if (!Array.isArray(data.cards)) throw new Error('bad');
+      S = cleanSave(data); save(); closeModal(); toast('Save loaded');
+    } catch (e) { toast('That save code is not valid'); }
+  },
+  reset() {
+    if (!confirm('Delete all cards and coins and start again?')) return;
+    const theme = S.theme;
+    S = freshSave(); S.theme = theme; save(); closeModal();
+  }
+};
+document.addEventListener('click', e => {
+  const el = e.target.closest('button');
+  if (!el) return;
+  const d = el.dataset;
+  if (d.tab) { tab = d.tab; sellMode = false; picked.clear(); render(); $('#view').scrollTop = 0; }
+  else if (el.id === 'settingsBtn') settings();
+  else if (d.filter) { filter = d.filter; render(); }
+  else if (d.pack) showPack(d.pack);
+  else if (d.open) openPack(d.open);
+  else if (d.buy) {
+    const p = packById(d.buy);
+    if (S.coins < p.price) return;
+    S.coins -= p.price; S.packs[p.id] = (S.packs[p.id] || 0) + 1;
+    save(); render(); toast(`${p.name} added to your inventory`);
+  }
+  else if (d.card) {
+    const id = Number(d.card);
+    if (sellMode) { picked.has(id) ? picked.delete(id) : picked.add(id); render(); }
+    else showCard(id);
+  }
+  else if (d.team) {
+    const id = Number(d.team), at = S.team.indexOf(id);
+    if (at >= 0) S.team.splice(at, 1);
+    else if (S.team.length < 3) S.team.push(id);
+    else return toast('The team is full. Tap a selected card to remove it.');
+    save(); teamPicker();
+  }
+  else if (d.sell) { if (confirm('Sell this card?')) { sell([Number(d.sell)]); closeModal(); } }
+  else if (d.fight) fight(Number(d.fight));
+  else if (d.avatar) {
+    if (!S.seen.includes(d.avatar)) return toast('Not discovered yet');
+    S.avatar = d.avatar; save(); render();
+  }
+  else if (d.themeSet) { S.theme = d.themeSet; save(); render(); settings(); }
+  else if (d.act) actions[d.act](el);
+});
+document.addEventListener('change', e => {
+  if (e.target.id === 'sort') { sort = e.target.value; render(); }
+  if (e.target.id === 'name') { S.name = e.target.value.trim() || 'Trainer'; save(); }
+});
+window.addEventListener('resize', () => { if (tab === 'inventory' && $('#modal')?.classList.contains('hidden')) render(); });
+
+render();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('service-worker.js').catch(() => {});
