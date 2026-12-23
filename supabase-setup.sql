@@ -1,10 +1,16 @@
 -- Run this once in Supabase Dashboard > SQL Editor.
 create table if not exists public.trade_wallets (
   user_id uuid primary key references auth.users(id) on delete cascade,
+  player_code text not null unique default upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 12)),
   player_name text not null default 'Trainer',
   coins integer not null default 0 check (coins >= 0),
   created_at timestamptz not null default now()
 );
+alter table public.trade_wallets add column if not exists player_code text;
+update public.trade_wallets set player_code = upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 12)) where player_code is null;
+alter table public.trade_wallets alter column player_code set default upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 12));
+alter table public.trade_wallets alter column player_code set not null;
+create unique index if not exists trade_wallets_player_code on public.trade_wallets(player_code);
 
 create table if not exists public.trade_listings (
   id bigint generated always as identity primary key,
@@ -47,6 +53,28 @@ returns integer language sql security definer set search_path = '' as $$
   select coins from public.trade_wallets where user_id = auth.uid()
 $$;
 
+create or replace function public.trade_my_code()
+returns text language sql security definer set search_path = '' as $$
+  select player_code from public.trade_wallets where user_id = auth.uid()
+$$;
+
+create or replace function public.trade_transfer(p_recipient text, p_amount integer)
+returns integer language plpgsql security definer set search_path = '' as $$
+declare receiver uuid; sender_balance integer;
+begin
+  if auth.uid() is null then raise exception 'Sign in required'; end if;
+  if p_amount is null or p_amount < 1 or p_amount > 1000000 then raise exception 'Amount must be from 1 to 1000000'; end if;
+  select user_id into receiver from public.trade_wallets where player_code = upper(trim(p_recipient)) for update;
+  if receiver is null then raise exception 'Account code not found'; end if;
+  if receiver = auth.uid() then raise exception 'You cannot send coins to yourself'; end if;
+  select coins into sender_balance from public.trade_wallets where user_id = auth.uid() for update;
+  if sender_balance is null then raise exception 'Trade account is not ready'; end if;
+  if sender_balance < p_amount then raise exception 'Not enough trade coins'; end if;
+  update public.trade_wallets set coins = coins - p_amount where user_id = auth.uid();
+  update public.trade_wallets set coins = coins + p_amount where user_id = receiver;
+  return sender_balance - p_amount;
+end $$;
+
 create or replace function public.trade_list(p_card jsonb, p_price integer, p_name text)
 returns bigint language plpgsql security definer set search_path = '' as $$
 declare new_id bigint;
@@ -88,7 +116,9 @@ end $$;
 
 revoke all on function public.trade_initialize(text, integer) from public;
 revoke all on function public.trade_balance() from public;
+revoke all on function public.trade_my_code() from public;
+revoke all on function public.trade_transfer(text, integer) from public;
 revoke all on function public.trade_list(jsonb, integer, text) from public;
 revoke all on function public.trade_buy(bigint) from public;
 revoke all on function public.trade_cancel(bigint) from public;
-grant execute on function public.trade_initialize(text, integer), public.trade_balance(), public.trade_list(jsonb, integer, text), public.trade_buy(bigint), public.trade_cancel(bigint) to authenticated;
+grant execute on function public.trade_initialize(text, integer), public.trade_balance(), public.trade_my_code(), public.trade_transfer(text, integer), public.trade_list(jsonb, integer, text), public.trade_buy(bigint), public.trade_cancel(bigint) to authenticated;

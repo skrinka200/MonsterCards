@@ -27,6 +27,8 @@ const tradeClient = window.supabase?.createClient(window.SUPABASE_URL, window.SU
   auth: { persistSession: true, autoRefreshToken: true }
 });
 let tradeLoading = false;
+let tradeCode = '';
+let pendingListingCard = null;
 async function ensureTradeAccount() {
   if (!tradeClient) throw new Error('Supabase client is not configured');
   let {data:{session}} = await tradeClient.auth.getSession();
@@ -108,13 +110,16 @@ function toast(msg) {
   toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
 }
 let battleRun = 0;
-function openModal(html) {
+function openModal(html, fullScreen = false) {
   $('#modal').innerHTML = `<div class="box">${html}</div>`;
+  $('#modal').classList.toggle('trade-fullscreen', fullScreen);
   $('#modal').classList.remove('hidden');
 }
 function closeModal() {
   battleRun++;
+  pendingListingCard = null;
   $('#modal').classList.add('hidden');
+  $('#modal').classList.remove('trade-fullscreen');
   $('#modal').innerHTML = '';
   render();
 }
@@ -198,6 +203,9 @@ const screens = {
         <div><b>${S.stats.opened}</b>Packs opened</div><div><b>${S.cards.length}</b>Cards owned</div>
         <div><b>${S.stats.wins}</b>Battles won</div><div><b>${S.stats.losses}</b>Battles lost</div>
         <div><b>${S.seen.length}/${SPECIES.length}</b>Discovered</div><div><b>${best ? byId(best.sp).name : '—'}</b>Strongest card</div></div>
+      <h3>Trade wallet</h3><div class="panel"><b>🪙 ${S.coins} trade coins</b>
+        <div id="tradeAccountInfo" class="muted" style="margin:6px 0">${tradeCode ? `Your account code: <b>${esc(tradeCode)}</b> <button class="btn alt" data-act="copytradecode">Copy</button>` : 'Load your trade account to view your account code and send coins.'}</div>
+        <div class="row"><button class="btn alt" data-act="tradeaccount">Load trade account</button><button class="btn" data-act="transfercoins">Send coins</button></div></div>
       <h3>Collection</h3>
       <div class="grid">${SPECIES.map(sp => {
         const got = S.seen.includes(sp.id);
@@ -377,6 +385,43 @@ async function refreshMarket() {
   } catch (error) { const host = $('#marketListings'); if (host) host.innerHTML = `<p class="muted">${esc(tradeError(error))}</p>`; }
   finally { tradeLoading = false; }
 }
+async function loadTradeAccount() {
+  try {
+    await ensureTradeAccount();
+    const [{data:code,error:codeError},{data:balance,error:balanceError}] = await Promise.all([
+      tradeClient.rpc('trade_my_code'), tradeClient.rpc('trade_balance')
+    ]);
+    if (codeError) throw codeError; if (balanceError) throw balanceError;
+    tradeCode = String(code || ''); S.coins = Number(balance)||0; save();
+    const host = $('#tradeAccountInfo'); if (host) host.innerHTML = `Your account code: <b>${esc(tradeCode)}</b> <button class="btn alt" data-act="copytradecode">Copy</button>`;
+    render(); toast('Trade wallet loaded');
+  } catch(error) { toast(tradeError(error)); }
+}
+function showTransferForm() {
+  if (!tradeCode) return loadTradeAccount().then(() => { if (tradeCode) showTransferForm(); });
+  openModal(`<h2>Send trade coins</h2><p class="muted">Your code: <b>${esc(tradeCode)}</b></p>
+    <label class="trade-field">Recipient account code<input id="transferRecipient" type="text" maxlength="12" autocomplete="off" autocapitalize="characters" placeholder="12-character code" required></label>
+    <label class="trade-field">Amount of coins<input id="transferAmount" type="number" min="1" max="1000000" step="1" inputmode="numeric" placeholder="Amount" required></label>
+    <p class="muted">Balance: 🪙${S.coins}</p>
+    <div class="row"><button class="btn" data-act="sendtransfer">Send coins</button><button class="btn alt" data-act="close">Cancel</button></div>`, true);
+  $('#transferRecipient')?.focus();
+}
+async function sendTradeCoins() {
+  const code = $('#transferRecipient')?.value.trim().toUpperCase() || '';
+  const amount = Number($('#transferAmount')?.value);
+  if (!/^[0-9A-F]{12}$/.test(code)) return toast('Enter a 12-character account code');
+  if (!Number.isInteger(amount) || amount < 1 || amount > 1000000) return toast('Enter a whole number from 1 to 1000000');
+  try {
+    await ensureTradeAccount();
+    const {data,error} = await tradeClient.rpc('trade_transfer', {p_recipient:code,p_amount:amount});
+    if (error) throw error;
+    S.coins = Number(data)||0; save(); closeModal(); render(); toast(`Sent 🪙${amount}`);
+  } catch(error) { toast(tradeError(error)); }
+}
+async function copyTradeCode() {
+  try { await navigator.clipboard.writeText(tradeCode); toast('Account code copied'); }
+  catch { toast(`Your account code is ${tradeCode}`); }
+}
 async function listTradeCard() {
   if (!S.cards.length) return toast('You have no cards to trade');
   try { await ensureTradeAccount(); }
@@ -387,15 +432,23 @@ async function listTradeCard() {
 }
 async function submitTradeListing(id) {
   const c = S.cards.find(x => x.id === Number(id)); if (!c) return;
-  const raw = prompt(`Listing price in coins (1–1000000) for ${byId(c.sp).name}:`, '100');
-  if (raw === null) return;
-  const price = Number(raw);
+  pendingListingCard = c;
+  openModal(`<h2>Set listing price</h2><p class="muted">${esc(byId(c.sp).name)} · Lv ${c.lvl}</p>
+    <label class="trade-field">Price in coins<input id="listingPrice" type="number" min="1" max="1000000" step="1" inputmode="numeric" value="100" required></label>
+    <p class="muted">The card leaves your collection while it is listed.</p>
+    <div class="row"><button class="btn" data-act="publishlisting">List card</button><button class="btn alt" data-act="close">Cancel</button></div>`, true);
+  $('#listingPrice')?.focus(); $('#listingPrice')?.select();
+}
+async function publishTradeListing() {
+  const c = pendingListingCard;
+  if (!c || !S.cards.some(x => x.id === c.id)) return;
+  const price = Number($('#listingPrice')?.value);
   if (!Number.isInteger(price) || price < 1 || price > 1000000) return toast('Enter a whole number from 1 to 1000000');
   try {
     await ensureTradeAccount();
     const {error} = await tradeClient.rpc('trade_list', {p_card:c, p_price:price, p_name:S.name});
     if (error) throw error;
-    S.cards = S.cards.filter(x => x.id !== c.id); S.team = S.team.filter(x => x !== c.id); save(); closeModal(); await refreshMarket();
+    S.cards = S.cards.filter(x => x.id !== c.id); S.team = S.team.filter(x => x !== c.id); pendingListingCard = null; save(); closeModal(); await refreshMarket();
     toast('Card listed');
   } catch(error) { toast(tradeError(error)); }
 }
@@ -437,6 +490,11 @@ const actions = {
   },
   marketrefresh: refreshMarket,
   marketlist: listTradeCard,
+  tradeaccount: loadTradeAccount,
+  transfercoins: showTransferForm,
+  sendtransfer: sendTradeCoins,
+  publishlisting: publishTradeListing,
+  copytradecode: copyTradeCode,
   sellmode() { sellMode = !sellMode; picked.clear(); render(); },
   sellpicked() {
     if (!confirm(`Sell ${picked.size} cards?`)) return;
@@ -502,7 +560,7 @@ document.addEventListener('click', e => {
   if (!el) return;
   const d = el.dataset;
   if (d.card && suppressCardClick) { e.preventDefault(); return; }
-  if (d.tab) { tab = d.tab; sellMode = false; picked.clear(); render(); $('#view').scrollTop = 0; if (tab === 'market') refreshMarket(); }
+  if (d.tab) { tab = d.tab; sellMode = false; picked.clear(); render(); $('#view').scrollTop = 0; if (tab === 'market') refreshMarket(); else if (tab === 'account') loadTradeAccount(); }
   else if (el.id === 'settingsBtn') settings();
   else if (d.filter) { filter = d.filter; render(); }
   else if (d.pack) showPack(d.pack);

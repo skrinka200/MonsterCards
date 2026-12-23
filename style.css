@@ -72,6 +72,10 @@ button.slot:hover{filter:brightness(1.12)}
 #modal{position:fixed;inset:0;background:#0b140ee8;z-index:10;overflow-y:auto;display:flex;padding:18px;color:#fff}
 #modal.hidden{display:none}
 #modal .box{margin:auto;width:100%;max-width:760px;display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center}
+#modal.trade-fullscreen{padding:0;background:var(--bg);color:var(--text)}
+#modal.trade-fullscreen .box{max-width:none;min-height:100dvh;margin:0;align-items:stretch;justify-content:center;text-align:left;padding:max(24px,env(safe-area-inset-top)) 22px max(24px,env(safe-area-inset-bottom));gap:18px}
+.trade-field{display:flex;flex-direction:column;gap:8px;font-weight:700;width:100%;max-width:520px}
+.trade-field input{width:100%;background:var(--panel);color:var(--text);border:2px solid var(--line);border-radius:10px;padding:14px;font:inherit;font-size:20px}
 #modal .big{width:min(290px,80vw)}
 #modal .btn.alt{background:#e1f4e3;color:#163021}
 #modal .muted{color:#b9d2bf}
