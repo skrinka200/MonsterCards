@@ -29,6 +29,7 @@ const tradeClient = window.supabase?.createClient(window.SUPABASE_URL, window.SU
 let tradeLoading = false;
 let tradeCode = '';
 let pendingListingCard = null;
+let pendingTransfer = null;
 async function ensureTradeAccount() {
   if (!tradeClient) throw new Error('Supabase client is not configured');
   let {data:{session}} = await tradeClient.auth.getSession();
@@ -118,6 +119,7 @@ function openModal(html, fullScreen = false) {
 function closeModal() {
   battleRun++;
   pendingListingCard = null;
+  pendingTransfer = null;
   $('#modal').classList.add('hidden');
   $('#modal').classList.remove('trade-fullscreen');
   $('#modal').innerHTML = '';
@@ -399,29 +401,49 @@ async function loadTradeAccount() {
 }
 function showTransferForm() {
   if (!tradeCode) return loadTradeAccount().then(() => { if (tradeCode) showTransferForm(); });
-  openModal(`<h2>Send trade coins</h2><p class="muted">Your code: <b>${esc(tradeCode)}</b></p>
-    <label class="trade-field">Recipient account code<input id="transferRecipient" type="text" maxlength="12" autocomplete="off" autocapitalize="characters" placeholder="12-character code" required></label>
-    <label class="trade-field">Amount of coins<input id="transferAmount" type="number" min="1" max="1000000" step="1" inputmode="numeric" placeholder="Amount" required></label>
-    <p class="muted">Balance: 🪙${S.coins}</p>
-    <div class="row"><button class="btn" data-act="sendtransfer">Send coins</button><button class="btn alt" data-act="close">Cancel</button></div>`, true);
+  openModal(`<div class="trade-head"><button class="trade-back" data-act="close" aria-label="Back">←</button><div><h2>Send coins</h2><p class="muted">Transfer to another player's wallet</p></div></div>
+    <div class="trade-balance"><span>Available balance</span><b>🪙 ${S.coins.toLocaleString()}</b></div>
+    <label class="trade-field">Recipient's account code<input id="transferRecipient" type="text" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Enter 12-character code" required></label>
+    <label class="trade-field">Amount<input id="transferAmount" type="number" min="1" max="1000000" step="1" inputmode="numeric" placeholder="0" required></label>
+    <div class="trade-quick"><span>Quick amount</span><div class="row"><button class="chip-btn" data-transfer-amount="25">25</button><button class="chip-btn" data-transfer-amount="100">100</button><button class="chip-btn" data-transfer-amount="250">250</button><button class="chip-btn" data-transfer-amount="${S.coins}" ${S.coins ? '' : 'disabled'}>Max</button></div></div>
+    <p class="trade-hint">Check the code with the recipient before sending. Transfers cannot be reversed.</p>
+    <button class="btn trade-primary" data-act="reviewtransfer">Review transfer</button>`, true);
   $('#transferRecipient')?.focus();
 }
-async function sendTradeCoins() {
+function reviewTradeCoins() {
   const code = $('#transferRecipient')?.value.trim().toUpperCase() || '';
   const amount = Number($('#transferAmount')?.value);
   if (!/^[0-9A-F]{12}$/.test(code)) return toast('Enter a 12-character account code');
   if (!Number.isInteger(amount) || amount < 1 || amount > 1000000) return toast('Enter a whole number from 1 to 1000000');
+  if (amount > S.coins) return toast('You do not have enough coins');
+  pendingTransfer = {code, amount};
+  openModal(`<div class="trade-head"><button class="trade-back" data-act="backtransfer" aria-label="Back">←</button><div><h2>Confirm transfer</h2><p class="muted">Review the details before sending</p></div></div>
+    <div class="transfer-review"><div><span>To account</span><b>${esc(code)}</b></div><div><span>Amount</span><b>🪙 ${amount.toLocaleString()}</b></div><div><span>Balance after</span><b>🪙 ${(S.coins-amount).toLocaleString()}</b></div></div>
+    <p class="trade-hint">This transfer is final. Make sure the account code is correct.</p>
+    <button class="btn trade-primary" data-act="confirmtransfer">Confirm and send 🪙${amount.toLocaleString()}</button>`, true);
+}
+function backToTransferForm() {
+  const prior = pendingTransfer;
+  pendingTransfer = null;
+  showTransferForm();
+  if (prior) { $('#transferRecipient').value = prior.code; $('#transferAmount').value = prior.amount; }
+}
+async function sendTradeCoins() {
+  if (!pendingTransfer) return;
+  const {code, amount} = pendingTransfer;
   try {
     await ensureTradeAccount();
     const {data,error} = await tradeClient.rpc('trade_transfer', {p_recipient:code,p_amount:amount});
     if (error) throw error;
-    S.coins = Number(data)||0; save(); closeModal(); render(); toast(`Sent 🪙${amount}`);
+    S.coins = Number(data)||0; pendingTransfer = null; save(); closeModal(); render(); toast(`Sent 🪙${amount}`);
   } catch(error) { toast(tradeError(error)); }
 }
 async function copyTradeCode() {
   try { await navigator.clipboard.writeText(tradeCode); toast('Account code copied'); }
   catch { toast(`Your account code is ${tradeCode}`); }
 }
+function setListingPrice(value) { const field = $('#listingPrice'); if (field) { field.value = value; field.focus(); } }
+function setTransferAmount(value) { const field = $('#transferAmount'); if (field) { field.value = value; field.focus(); } }
 async function listTradeCard() {
   if (!S.cards.length) return toast('You have no cards to trade');
   try { await ensureTradeAccount(); }
@@ -433,10 +455,13 @@ async function listTradeCard() {
 async function submitTradeListing(id) {
   const c = S.cards.find(x => x.id === Number(id)); if (!c) return;
   pendingListingCard = c;
-  openModal(`<h2>Set listing price</h2><p class="muted">${esc(byId(c.sp).name)} · Lv ${c.lvl}</p>
-    <label class="trade-field">Price in coins<input id="listingPrice" type="number" min="1" max="1000000" step="1" inputmode="numeric" value="100" required></label>
-    <p class="muted">The card leaves your collection while it is listed.</p>
-    <div class="row"><button class="btn" data-act="publishlisting">List card</button><button class="btn alt" data-act="close">Cancel</button></div>`, true);
+  const suggested = Math.max(10, sellPrice(c) * 3);
+  openModal(`<div class="trade-head"><button class="trade-back" data-act="close" aria-label="Back">←</button><div><h2>Set your price</h2><p class="muted">Choose what you want for this card</p></div></div>
+    <div class="price-preview">${cardHTML(c)}<div><b>${esc(byId(c.sp).name)}</b><span>Lv ${c.lvl} · ${RARITIES[byId(c.sp).rarity].name}</span></div></div>
+    <label class="trade-field">Price in coins<input id="listingPrice" type="number" min="1" max="1000000" step="1" inputmode="numeric" value="${suggested}" required></label>
+    <div class="trade-quick"><span>Quick prices</span><div class="row"><button class="chip-btn" data-price="${suggested}">Suggested · ${suggested}</button><button class="chip-btn" data-price="100">100</button><button class="chip-btn" data-price="500">500</button><button class="chip-btn" data-price="1000">1,000</button></div></div>
+    <p class="trade-hint">Your card stays in the marketplace until someone buys it or you cancel the listing.</p>
+    <button class="btn trade-primary" data-act="publishlisting">List card</button>`, true);
   $('#listingPrice')?.focus(); $('#listingPrice')?.select();
 }
 async function publishTradeListing() {
@@ -493,6 +518,9 @@ const actions = {
   tradeaccount: loadTradeAccount,
   transfercoins: showTransferForm,
   sendtransfer: sendTradeCoins,
+  reviewtransfer: reviewTradeCoins,
+  confirmtransfer: sendTradeCoins,
+  backtransfer: backToTransferForm,
   publishlisting: publishTradeListing,
   copytradecode: copyTradeCode,
   sellmode() { sellMode = !sellMode; picked.clear(); render(); },
@@ -562,6 +590,8 @@ document.addEventListener('click', e => {
   if (d.card && suppressCardClick) { e.preventDefault(); return; }
   if (d.tab) { tab = d.tab; sellMode = false; picked.clear(); render(); $('#view').scrollTop = 0; if (tab === 'market') refreshMarket(); else if (tab === 'account') loadTradeAccount(); }
   else if (el.id === 'settingsBtn') settings();
+  else if (d.price) setListingPrice(d.price);
+  else if (d.transferAmount) setTransferAmount(d.transferAmount);
   else if (d.filter) { filter = d.filter; render(); }
   else if (d.pack) showPack(d.pack);
   else if (d.open) openPack(d.open);

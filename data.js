@@ -26,22 +26,22 @@ const FINISHES = {
   damaged: {name:'Damaged', mult:0.8,  sell:0.4}
 };
 
-// Five species per element, ordered common -> legendary: [name, ability]
+// Ten species per element, cycling through the five rarity tiers: [name, ability]
 const NAMES = {
-  fire:     [['Embit','Spark Nip'],['Cindrel','Coal Toss'],['Pyrook','Flame Wing'],['Magmaw','Lava Bite'],['Solgrim','Inferno Crown']],
-  water:    [['Dribble','Bubble Pop'],['Finlet','Splash Tail'],['Coralisk','Tide Lash'],['Maelor','Whirlpool'],['Abyssar','Ocean Wrath']],
-  wind:     [['Puffit','Gentle Gust'],['Zephlet','Air Slice'],['Galewisp','Cyclone'],['Stratowl','Sky Dive'],['Tempestra','Hurricane']],
-  nature:   [['Sproutle','Leaf Flick'],['Mossun','Vine Whip'],['Thornix','Thorn Storm'],['Barkhorn','Root Slam'],['Verdantis','Forest Fury']],
-  electric: [['Zappip','Static Poke'],['Voltkit','Jolt Dash'],['Amperoo','Shock Kick'],['Stormane','Thunder Roar'],['Raijolt','Sky Breaker']],
-  ice:      [['Frostik','Chill Breath'],['Snowble','Snow Roll'],['Glacub','Icicle Claw'],['Cryowyrm','Frozen Coil'],['Borealix','Absolute Zero']],
-  earth:    [['Pebblin','Rock Toss'],['Claydo','Mud Slap'],['Cragmite','Stone Charge'],['Terrok','Quake'],['Gaiathan','Mountain Fall']],
-  shadow:   [['Gloomlet','Shade Touch'],['Murkit','Night Scratch'],['Umbrix','Dark Pulse'],['Noctare','Void Fang'],['Eclipsor','Total Eclipse']],
-  light:    [['Glimmi','Twinkle'],['Lumoth','Flash Dust'],['Halopup','Halo Bark'],['Seraphin','Radiant Beam'],['Solarion','Daybreak']]
+  fire:     [['Embit','Spark Nip'],['Cindrel','Coal Toss'],['Pyrook','Flame Wing'],['Magmaw','Lava Bite'],['Solgrim','Inferno Crown'],['Ashkit','Cinder Pounce'],['Torchimp','Blazing Jab'],['Scorchowl','Ember Dive'],['Volcarok','Magma Crash'],['Dawnflare','Solar Burst']],
+  water:    [['Dribble','Bubble Pop'],['Finlet','Splash Tail'],['Coralisk','Tide Lash'],['Maelor','Whirlpool'],['Abyssar','Ocean Wrath'],['Puddlepup','Ripple Roll'],['Reefin','Coral Spike'],['Shellback','Tidal Guard'],['Deepmaw','Abyss Bite'],['Monsoonix','Tempest Wave']],
+  wind:     [['Puffit','Gentle Gust'],['Zephlet','Air Slice'],['Galewisp','Cyclone'],['Stratowl','Sky Dive'],['Tempestra','Hurricane'],['Breezbit','Whirl Hop'],['Kitefin','Gust Glide'],['Cloudram','Storm Horn'],['Jetstream','Wind Rush'],['Skyrend','Cyclone Crown']],
+  nature:   [['Sproutle','Leaf Flick'],['Mossun','Vine Whip'],['Thornix','Thorn Storm'],['Barkhorn','Root Slam'],['Verdantis','Forest Fury'],['Acornix','Nut Toss'],['Bloomoo','Petal Puff'],['Fernfang','Bramble Bite'],['Wildroot','Canopy Crush'],['Elderbloom','Worldtree Call']],
+  electric: [['Zappip','Static Poke'],['Voltkit','Jolt Dash'],['Amperoo','Shock Kick'],['Stormane','Thunder Roar'],['Raijolt','Sky Breaker'],['Bitzap','Spark Skip'],['Coilisk','Arc Snap'],['Ampereon','Pulse Wave'],['Thundrake','Volt Claw'],['Overnova','Starstrike']],
+  ice:      [['Frostik','Chill Breath'],['Snowble','Snow Roll'],['Glacub','Icicle Claw'],['Cryowyrm','Frozen Coil'],['Borealix','Absolute Zero'],['Flurrit','Snow Puff'],['Icetail','Frost Flick'],['Rimehorn','Glacier Guard'],['Wyrmice','Blizzard Coil'],['Everfrost','Polar Eclipse']],
+  earth:    [['Pebblin','Rock Toss'],['Claydo','Mud Slap'],['Cragmite','Stone Charge'],['Terrok','Quake'],['Gaiathan','Mountain Fall'],['Dustbun','Pebble Kick'],['Mudpup','Bog Bounce'],['Ironhide','Boulder Bash'],['Quakodon','Fault Line'],['Worldbreaker','Continental Shift']],
+  shadow:   [['Gloomlet','Shade Touch'],['Murkit','Night Scratch'],['Umbrix','Dark Pulse'],['Noctare','Void Fang'],['Eclipsor','Total Eclipse'],['Duskit','Dusk Dash'],['Whisperbat','Echo Hex'],['Grimtail','Shadow Snare'],['Hollowing','Nightfall'],['Nullwyrm','Endless Dark']],
+  light:    [['Glimmi','Twinkle'],['Lumoth','Flash Dust'],['Halopup','Halo Bark'],['Seraphin','Radiant Beam'],['Solarion','Daybreak'],['Shimmeroo','Gleam Hop'],['Prismite','Rainbow Ray'],['Sunmane','Halo Charge'],['Aurorion','Aurora Burst'],['Starcaller','Heavenlight']]
 };
 
 const SPECIES = [];
 Object.keys(NAMES).forEach((el, e) => NAMES[el].forEach(([name, ability], r) => {
-  SPECIES.push({id: el + r, el, rarity: r, name, ability, variant: (e * 2 + r) % 6, seed: e * 5 + r});
+  SPECIES.push({id: el + (r < 5 ? r : 'x' + (r - 5)), el, rarity: r % 5, name, ability, variant: (e * 3 + r * 2) % 6, seed: e * 10 + r});
 }));
 
 // odds = chance of each rarity [common..legendary], lvl = level range

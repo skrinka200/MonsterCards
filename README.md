@@ -6,7 +6,7 @@
 3. Open the address shown there. On a phone use "Add to Home screen".
 
 The game is saved in the browser. Use Settings → Backup to move it to another device.
-After changing files, bump `wildlings-v1` in service-worker.js.
+The collection has 90 species across nine elements. Trade listing and coin transfer use in-game full-screen forms. The trade account shows a unique code for receiving coins, and transfers ask for confirmation before sending.
 
 ## Trades with Supabase
 1. In Supabase, open Authentication → Providers and enable Anonymous sign-ins.
