@@ -51,6 +51,25 @@ returns integer language sql security definer set search_path = '' as $$
   select coins from public.trade_wallets where user_id = auth.uid()
 $$;
 
+create or replace function public.trade_reconcile(p_local integer, p_known integer)
+returns integer language plpgsql security definer set search_path = '' as $$
+declare current_balance integer; new_balance integer; local_delta bigint;
+begin
+  if auth.uid() is null then raise exception 'Sign in required'; end if;
+  select coins into current_balance from public.trade_wallets where user_id = auth.uid() for update;
+  if current_balance is null then raise exception 'Trade account is not ready'; end if;
+  if p_local is null or p_local < 0 then raise exception 'Invalid local balance'; end if;
+  if p_known is null then
+    -- Older local saves did not record a sync point. Preserve whichever balance is higher.
+    new_balance := greatest(current_balance, p_local);
+  else
+    local_delta := p_local::bigint - p_known::bigint;
+    new_balance := greatest(0, least(2000000000, current_balance::bigint + local_delta))::integer;
+  end if;
+  update public.trade_wallets set coins = new_balance where user_id = auth.uid();
+  return new_balance;
+end $$;
+
 create or replace function public.trade_list(p_card jsonb, p_price integer, p_name text)
 returns bigint language plpgsql security definer set search_path = '' as $$
 declare new_id bigint;
@@ -92,7 +111,8 @@ end $$;
 
 revoke all on function public.trade_initialize(text, integer) from public;
 revoke all on function public.trade_balance() from public;
+revoke all on function public.trade_reconcile(integer, integer) from public;
 revoke all on function public.trade_list(jsonb, integer, text) from public;
 revoke all on function public.trade_buy(bigint) from public;
 revoke all on function public.trade_cancel(bigint) from public;
-grant execute on function public.trade_initialize(text, integer), public.trade_balance(), public.trade_list(jsonb, integer, text), public.trade_buy(bigint), public.trade_cancel(bigint) to authenticated;
+grant execute on function public.trade_initialize(text, integer), public.trade_balance(), public.trade_reconcile(integer, integer), public.trade_list(jsonb, integer, text), public.trade_buy(bigint), public.trade_cancel(bigint) to authenticated;

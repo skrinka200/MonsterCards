@@ -10,7 +10,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>'
 /* ---------- save ---------- */
 function freshSave() {
   return {name:'Trainer', avatar:'nature0', coins:300, packs:{basic:2}, cards:[], seen:[], team:[],
-    nextId:1, lastGift:'', theme:'light', stats:{opened:0, wins:0, losses:0}};
+    nextId:1, lastGift:'', theme:'light', tradeKnownCoins:null, stats:{opened:0, wins:0, losses:0}};
 }
 function cleanSave(raw) {
   const d = freshSave();
@@ -18,6 +18,7 @@ function cleanSave(raw) {
   s.stats = Object.assign({opened:0, wins:0, losses:0}, s.stats);
   s.cards = (Array.isArray(s.cards) ? s.cards : []).filter(c => byId(c.sp) && FINISHES[c.finish]);
   s.coins = Math.max(0, Number(s.coins) || 0);
+  s.tradeKnownCoins = s.tradeKnownCoins == null || !Number.isFinite(Number(s.tradeKnownCoins)) ? null : Math.max(0, Number(s.tradeKnownCoins));
   s.team = (Array.isArray(s.team) ? s.team : []).filter(id => s.cards.some(c => c.id === id)).slice(0, 3);
   return s;
 }
@@ -35,9 +36,13 @@ async function ensureTradeAccount() {
     const result = await tradeClient.auth.signInAnonymously();
     if (result.error) throw result.error;
   }
-  const {data, error} = await tradeClient.rpc('trade_initialize', {p_name:S.name, p_coins:S.coins});
+  const {error:initError} = await tradeClient.rpc('trade_initialize', {p_name:S.name, p_coins:S.coins});
+  if (initError) throw initError;
+  const {data, error} = await tradeClient.rpc('trade_reconcile', {p_local:S.coins, p_known:S.tradeKnownCoins});
   if (error) throw error;
-  S.coins = Number(data) || 0; save();
+  S.coins = Math.max(0, Number(data) || 0);
+  S.tradeKnownCoins = S.coins;
+  save();
 }
 function tradeError(error) {
   const msg = error?.message || String(error);
@@ -444,7 +449,7 @@ async function buyTradeListing(id) {
     card.id = S.nextId++; S.cards.push(card);
     const {data:balance, error:balanceError} = await tradeClient.rpc('trade_balance');
     if (balanceError) throw balanceError;
-    S.coins = Number(balance)||0; save(); render(); await refreshMarket(); toast('Card bought');
+    S.coins = Number(balance)||0; S.tradeKnownCoins = S.coins; save(); render(); await refreshMarket(); toast('Card bought');
   } catch(error) { toast(tradeError(error)); }
 }
 async function cancelTradeListing(id) {
@@ -493,7 +498,7 @@ const actions = {
     try {
       const data = JSON.parse(decodeURIComponent(escape(atob($('#backup').value.trim()))));
       if (!Array.isArray(data.cards)) throw new Error('bad');
-      S = cleanSave(data); save(); closeModal(); toast('Save loaded');
+      S = cleanSave(data); S.tradeKnownCoins = null; save(); closeModal(); toast('Save loaded');
     } catch (e) { toast('That save code is not valid'); }
   },
   reset() {
