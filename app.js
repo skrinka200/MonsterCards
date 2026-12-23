@@ -69,7 +69,7 @@ function cardHTML(c) {
 }
 function slotHTML(c, extra = '') {
   const sp = byId(c.sp);
-  return `<button class="slot ${c.finish} ${extra}" data-card="${c.id}" style="--r:${RARITIES[sp.rarity].color}"
+  return `<button class="slot ${c.finish} ${extra}" data-card="${c.id}" draggable="true" style="--r:${RARITIES[sp.rarity].color}"
     title="${sp.name} · Lv ${c.lvl} · ${FINISHES[c.finish].name}">
     <img src="${creatureArt(sp)}" alt="${sp.name}"><span class="el">${ELEMENTS[sp.el].icon}</span><span class="tag">${c.lvl}</span><span class="rar"></span></button>`;
 }
@@ -99,7 +99,7 @@ function closeModal() {
 }
 
 /* ---------- screens ---------- */
-let tab = 'inventory', filter = 'all', sort = 'new', sellMode = false;
+let tab = 'inventory', filter = 'all', sort = 'manual', sellMode = false;
 const picked = new Set();
 
 const screens = {
@@ -108,6 +108,7 @@ const screens = {
     let cards = filter === 'packs' ? [] : S.cards.slice();
     if (ELEMENTS[filter]) cards = cards.filter(c => byId(c.sp).el === filter);
     const order = {
+      manual: (a, b) => S.cards.indexOf(a) - S.cards.indexOf(b),
       new: (a, b) => b.id - a.id,
       rarity: (a, b) => byId(b.sp).rarity - byId(a.sp).rarity || power(b) - power(a),
       level: (a, b) => b.lvl - a.lvl,
@@ -119,7 +120,7 @@ const screens = {
       <div class="chips">${chip('all', 'All')}${chip('packs', '📦 Packs')}${chip('cards', '🃏 Cards')}
         ${Object.entries(ELEMENTS).map(([k, e]) => chip(k, e.icon)).join('')}</div>
       <div class="row" style="margin-bottom:10px">
-        <label>Sort <select id="sort">${['new','rarity','level','power'].map(k => `<option ${k === sort ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
+        <label>Sort <select id="sort">${['manual','new','rarity','level','power'].map(k => `<option ${k === sort ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
         <button class="btn alt" data-act="sellmode">${sellMode ? 'Cancel' : 'Sell several'}</button>
         ${sellMode ? `<button class="btn" data-act="sellpicked" ${picked.size ? '' : 'disabled'}>Sell ${picked.size} for 🪙${S.cards.filter(c => picked.has(c.id)).reduce((a, c) => a + sellPrice(c), 0)}</button>` : ''}
       </div>
@@ -128,7 +129,7 @@ const screens = {
         ${cards.map(c => slotHTML(c, picked.has(c.id) ? 'picked' : '')).join('')}
         ${emptySlots(packs.length + cards.length)}
       </div>
-      <p class="muted" style="margin-top:8px">Tap a pack to open it, tap a card to see it. Cards: ${S.cards.length}</p>`;
+      <p class="muted" style="margin-top:8px">Drag cards to move them (use Manual sort to keep your order). Tap a card to see it. Cards: ${S.cards.length}</p>`;
   },
   shop() {
     const ready = S.lastGift !== new Date().toDateString();
@@ -374,10 +375,42 @@ const actions = {
     S = freshSave(); S.theme = theme; save(); closeModal();
   }
 };
+let draggingCard = null, suppressCardClick = false;
+document.addEventListener('dragstart', e => {
+  const card = e.target.closest('#view .grid [data-card]');
+  if (!card || tab !== 'inventory' || sellMode) { e.preventDefault(); return; }
+  draggingCard = Number(card.dataset.card);
+  card.classList.add('dragging');
+  e.dataTransfer.effectAllowed = 'move';
+  e.dataTransfer.setData('text/plain', String(draggingCard));
+});
+document.addEventListener('dragend', e => {
+  const card = e.target.closest('#view .grid [data-card]');
+  if (card) card.classList.remove('dragging');
+  draggingCard = null;
+});
+document.addEventListener('dragover', e => {
+  if (draggingCard !== null && e.target.closest('#view .grid [data-card]')) e.preventDefault();
+});
+document.addEventListener('drop', e => {
+  const target = e.target.closest('#view .grid [data-card]');
+  if (!target || draggingCard === null) return;
+  e.preventDefault();
+  const from = S.cards.findIndex(c => c.id === draggingCard);
+  const to = S.cards.findIndex(c => c.id === Number(target.dataset.card));
+  if (from < 0 || to < 0 || from === to) return;
+  const [moved] = S.cards.splice(from, 1);
+  S.cards.splice(from < to ? to - 1 : to, 0, moved);
+  sort = 'manual';
+  save(); render();
+  suppressCardClick = true;
+  setTimeout(() => { suppressCardClick = false; }, 0);
+});
 document.addEventListener('click', e => {
   const el = e.target.closest('button');
   if (!el) return;
   const d = el.dataset;
+  if (d.card && suppressCardClick) { e.preventDefault(); return; }
   if (d.tab) { tab = d.tab; sellMode = false; picked.clear(); render(); $('#view').scrollTop = 0; }
   else if (el.id === 'settingsBtn') settings();
   else if (d.filter) { filter = d.filter; render(); }
