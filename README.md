@@ -7,3 +7,11 @@
 
 The game is saved in the browser. Use Settings → Backup to move it to another device.
 After changing files, bump `wildlings-v1` in service-worker.js.
+
+## Trades with Supabase
+1. In Supabase, open Authentication → Providers and enable Anonymous sign-ins.
+2. Open SQL Editor and run all of `supabase-setup.sql`.
+3. Keep `supabase-config.js` with the project URL and publishable key in the site files. A publishable key is intended for browser use; never use a service-role or secret key here.
+4. Publish/redeploy the site, then open Trades. Each browser gets an anonymous trade account. The first connection seeds its trade wallet from that browser's current coin balance.
+
+Trade coins are a separate server-side balance after first connection. Listings escrow the card in the trade database; cancelling returns it. The game save remains local to each browser, so players should keep a backup. Anonymous trade accounts are tied to the browser and cannot be recovered if browser storage is cleared.

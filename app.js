@@ -23,6 +23,27 @@ function cleanSave(raw) {
 }
 let S;
 try { S = cleanSave(JSON.parse(localStorage.getItem(KEY)) || {}); } catch (e) { S = freshSave(); }
+const tradeClient = window.supabase?.createClient(window.SUPABASE_URL, window.SUPABASE_PUBLISHABLE_KEY, {
+  auth: { persistSession: true, autoRefreshToken: true }
+});
+let tradeLoading = false;
+async function ensureTradeAccount() {
+  if (!tradeClient) throw new Error('Supabase client is not configured');
+  let {data:{session}} = await tradeClient.auth.getSession();
+  if (!session) {
+    const result = await tradeClient.auth.signInAnonymously();
+    if (result.error) throw result.error;
+  }
+  const {data, error} = await tradeClient.rpc('trade_initialize', {p_name:S.name, p_coins:S.coins});
+  if (error) throw error;
+  S.coins = Number(data) || 0; save();
+}
+function tradeError(error) {
+  const msg = error?.message || String(error);
+  if (/anonymous|sign.?ups.*disabled/i.test(msg)) return 'Supabase: zapni Anonymous sign-ins v Authentication → Providers.';
+  if (/function|schema cache|relation|does not exist/i.test(msg)) return 'V Supabase ještě spusť soubor supabase-setup.sql v SQL Editoru.';
+  return `Trade error: ${msg}`;
+}
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(S)); }
   catch (e) { toast('Could not save the game in this browser'); }
@@ -144,6 +165,12 @@ const screens = {
         <button class="btn" data-buy="${p.id}" ${S.coins >= p.price ? '' : 'disabled'} style="margin-top:auto">Buy 🪙${p.price}</button>
       </div>`).join('')}</div>
       <p class="muted" style="margin-top:10px">All coins are earned in the game. Sell cards or win battles to get more.</p>`;
+  },
+  market() {
+    return `<h2>Trades</h2><p class="muted" style="margin-bottom:10px">Coins for trades: 🪙${S.coins}. Trades transfer cards and coins between players.</p>
+      <div class="row" style="margin-bottom:10px"><button class="btn" data-act="marketrefresh">Refresh listings</button>
+        <button class="btn alt" data-act="marketlist">List a card</button></div>
+      <div id="marketListings" class="shop"><p class="muted">${tradeLoading ? 'Loading trades…' : 'Press Refresh listings to load the marketplace.'}</p></div>`;
   },
   battle() {
     const team = S.team.map(id => S.cards.find(c => c.id === id));
@@ -334,6 +361,68 @@ function settings() {
     <button class="btn" data-act="close">Close</button>`);
 }
 
+async function refreshMarket() {
+  if (tab !== 'market') return;
+  tradeLoading = true; render();
+  try {
+    await ensureTradeAccount();
+    const {data, error} = await tradeClient.from('trade_listings').select('id,seller_id,seller_name,card,price,created_at').eq('status','listed').order('created_at',{ascending:false}).limit(80);
+    if (error) throw error;
+    const {data:{user}} = await tradeClient.auth.getUser();
+    const host = $('#marketListings'); if (!host) return;
+    host.innerHTML = data.length ? data.map(item => `<div class="panel" style="display:flex;align-items:center;gap:12px;margin:0">
+      <div style="width:110px;flex:none">${cardHTML(item.card)}</div><div style="text-align:left;min-width:0"><b>${esc(byId(item.card.sp)?.name || 'Card')} · Lv ${Number(item.card.lvl)||1}</b>
+      <div class="muted">By ${esc(item.seller_name)} · 🪙${item.price}</div>
+      ${item.seller_id === user.id ? `<button class="btn alt" data-tradecancel="${item.id}">Cancel listing</button>` : `<button class="btn" data-tradebuy="${item.id}">Buy</button>`}</div></div>`).join('') : '<p class="muted">No cards listed yet.</p>';
+  } catch (error) { const host = $('#marketListings'); if (host) host.innerHTML = `<p class="muted">${esc(tradeError(error))}</p>`; }
+  finally { tradeLoading = false; }
+}
+async function listTradeCard() {
+  if (!S.cards.length) return toast('You have no cards to trade');
+  try { await ensureTradeAccount(); }
+  catch (error) { return toast(tradeError(error)); }
+  openModal(`<h2>Choose a card to list</h2><p class="muted">The card is removed from your local collection until it is bought or you cancel the listing.</p>
+    <div class="grid" style="width:100%">${S.cards.map(c => slotHTML(c)).join('')}</div><button class="btn alt" data-act="close">Cancel</button>`);
+  document.querySelectorAll('#modal [data-card]').forEach(el => { el.dataset.marketcard = el.dataset.card; delete el.dataset.card; });
+}
+async function submitTradeListing(id) {
+  const c = S.cards.find(x => x.id === Number(id)); if (!c) return;
+  const raw = prompt(`Listing price in coins (1–1000000) for ${byId(c.sp).name}:`, '100');
+  if (raw === null) return;
+  const price = Number(raw);
+  if (!Number.isInteger(price) || price < 1 || price > 1000000) return toast('Enter a whole number from 1 to 1000000');
+  try {
+    await ensureTradeAccount();
+    const {error} = await tradeClient.rpc('trade_list', {p_card:c, p_price:price, p_name:S.name});
+    if (error) throw error;
+    S.cards = S.cards.filter(x => x.id !== c.id); S.team = S.team.filter(x => x !== c.id); save(); closeModal(); await refreshMarket();
+    toast('Card listed');
+  } catch(error) { toast(tradeError(error)); }
+}
+async function buyTradeListing(id) {
+  try {
+    await ensureTradeAccount();
+    const {data, error} = await tradeClient.rpc('trade_buy', {p_listing:Number(id)});
+    if (error) throw error;
+    const card = data.card;
+    if (!byId(card.sp) || !FINISHES[card.finish]) throw new Error('Trade returned an invalid card');
+    card.id = S.nextId++; S.cards.push(card);
+    const {data:balance, error:balanceError} = await tradeClient.rpc('trade_balance');
+    if (balanceError) throw balanceError;
+    S.coins = Number(balance)||0; save(); render(); await refreshMarket(); toast('Card bought');
+  } catch(error) { toast(tradeError(error)); }
+}
+async function cancelTradeListing(id) {
+  try {
+    const {data:item, error:readError} = await tradeClient.from('trade_listings').select('card').eq('id',id).eq('status','listed').single();
+    if (readError) throw readError;
+    const {data, error} = await tradeClient.rpc('trade_cancel', {p_listing:Number(id)});
+    if (error) throw error;
+    if (!data) throw new Error('Listing is no longer available');
+    const card = item.card; card.id = S.nextId++; S.cards.push(card); save(); render(); await refreshMarket(); toast('Listing cancelled; card returned');
+  } catch(error) { toast(tradeError(error)); }
+}
+
 /* ---------- events ---------- */
 const actions = {
   close: closeModal,
@@ -346,6 +435,8 @@ const actions = {
     S.lastGift = today; S.coins += 150; S.packs.basic = (S.packs.basic || 0) + 1;
     save(); render(); toast('Gift claimed: 150 coins and a Meadow Pack');
   },
+  marketrefresh: refreshMarket,
+  marketlist: listTradeCard,
   sellmode() { sellMode = !sellMode; picked.clear(); render(); },
   sellpicked() {
     if (!confirm(`Sell ${picked.size} cards?`)) return;
@@ -411,11 +502,14 @@ document.addEventListener('click', e => {
   if (!el) return;
   const d = el.dataset;
   if (d.card && suppressCardClick) { e.preventDefault(); return; }
-  if (d.tab) { tab = d.tab; sellMode = false; picked.clear(); render(); $('#view').scrollTop = 0; }
+  if (d.tab) { tab = d.tab; sellMode = false; picked.clear(); render(); $('#view').scrollTop = 0; if (tab === 'market') refreshMarket(); }
   else if (el.id === 'settingsBtn') settings();
   else if (d.filter) { filter = d.filter; render(); }
   else if (d.pack) showPack(d.pack);
   else if (d.open) openPack(d.open);
+  else if (d.marketcard) submitTradeListing(d.marketcard);
+  else if (d.tradebuy) buyTradeListing(d.tradebuy);
+  else if (d.tradecancel) cancelTradeListing(d.tradecancel);
   else if (d.buy) {
     const p = packById(d.buy);
     if (S.coins < p.price) return;
