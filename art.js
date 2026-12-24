@@ -13,18 +13,18 @@ function mix(a, b, t) {
 // a hound, b bird, c spider, d drake, e serpent, f fish, g golem, h kraken, i mantis, j crab,
 // k bat, l wraith, m plant, n scorpion, o eye, p brute, q toad, r horned bull, s jellyfish
 const BODY = {
-  fire:     'apbqdapbgboafjlig' + 'drp' + 'qnahekrjdl',
-  water:    'sfehfafjfesfajeqsifh' + 'qflhfefqsd',
-  wind:     'obl' + 'bdksrbioiaadskrhb' + 'bibklbklbe',
-  nature:   'mmnrmpremmimargqipqm' + 'mhaimmerpa',
-  electric: 'iapabiegdokipsgsalfo' + 'eobcdiqcrp',
-  ice:      'lpaedonrelkpjrqpagbd' + 'ajrlgiabld',
-  earth:    'gqcggaarrponjregckgdqerhpfndle',
-  shadow:   'oahkoaknleocabamiihl' + 'alalhekcdl',
-  light:    'oiabppcaboofsbdajarg' + 'rgajbkebid',
-  poison:   'eqeqlnsnqesoced' + 'qacrl' + 'ikhmpjpedl',
-  metal:    'icfrgaapbgohrbgjeipl' + 'acgedpoarg',
-  psychic:  'coshokliheosiahblcodsroabpfkog'
+  fire:     'apbqdapbgboafjlig' + 'drp' + 'qnahekrjdl' + 'qardblrgkb',
+  water:    'sfehfafjfesfajeqsifh' + 'qflhfefqsd' + 'qfffpsjfhe',
+  wind:     'obl' + 'bdksrbioiaadskrhb' + 'bibklbklbe' + 'baakdbklpe',
+  nature:   'mmnrmpremmimargqipqm' + 'mhaimmerpa' + 'miegmqampd',
+  electric: 'iapabiegdokipsgsalfo' + 'eobcdiqcrp' + 'qafrpobrdl',
+  ice:      'lpaedonrelkpjrqpagbd' + 'ajrlgiabld' + 'qabrpafpdl',
+  earth:    'gqcggaarrponjregckgdqerhpfndle' + 'qengpgargd',
+  shadow:   'oahkoaknleocabamiihl' + 'alalhekcdl' + 'llaldocbhp',
+  light:    'oiabppcaboofsbdajarg' + 'rgajbkebid' + 'okadpbbreb',
+  poison:   'eqeqlnsnqesoced' + 'qacrl' + 'ikhmpjpedl' + 'qandpqckie',
+  metal:    'icfrgaapbgohrbgjeipl' + 'acgedpoarg' + 'oabgpqrfdg',
+  psychic:  'coshokliheosiahblcodsroabpfkog' + 'qoaehobjlp'
 };
 
 function creatureArt(sp) {

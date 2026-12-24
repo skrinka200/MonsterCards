@@ -6,7 +6,7 @@
 3. Open the address shown there. On a phone use "Add to Home screen".
 
 The game is saved in the browser. Use Settings → Backup to move it to another device.
-The collection has 360 species across twelve elements. The Battle screen has 13 routes, including two guaranteed legendary boss duels. Coin transfers between players are not part of the game; trade coins can be earned in battles and spent on card listings.
+The collection has 480 species across twelve elements. The Battle screen has 13 routes, including two guaranteed legendary boss duels. Coin transfers between players are not part of the game; trade coins can be earned in battles and spent on card listings.
 
 ## Trades with Supabase
 1. In Supabase, open Authentication → Providers and enable Anonymous sign-ins.
