@@ -59,6 +59,14 @@ let pendingListingCard = null;
 async function ensureTradeAccount() {
   if (!tradeClient) throw new Error('Supabase client is not configured');
   let {data:{session}} = await tradeClient.auth.getSession();
+  // A user deleted in Supabase stays logged in inside the browser: drop that session and start a new one.
+  if (session) {
+    const {error} = await tradeClient.auth.getUser();
+    if (error && (error.code === 'user_not_found' || /sub claim in JWT does not exist/i.test(error.message))) {
+      await tradeClient.auth.signOut({scope: 'local'});
+      S.tradeKnownCoins = null; session = null;
+    }
+  }
   if (!session) {
     const result = await tradeClient.auth.signInAnonymously();
     if (result.error) throw result.error;
