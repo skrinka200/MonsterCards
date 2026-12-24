@@ -82,8 +82,8 @@ function rollFinish(p) {
   if (r < p.shiny + p.damaged + 15) return 'matte';
   return 'normal';
 }
-function randomSpecies(rarity) {
-  const list = SPECIES.filter(s => s.rarity === rarity);
+function randomSpecies(rarity, els) {
+  const list = SPECIES.filter(s => s.rarity === rarity && (!els || els.includes(s.el)));
   return list[rnd(0, list.length - 1)];
 }
 
@@ -181,14 +181,16 @@ const screens = {
     return `<h2>Shop</h2>
       <div class="hero"><span class="hero-ico">🎁</span><div><b>Daily gift</b><small>150 coins and a Meadow Pack</small></div>
         <button class="btn" data-act="gift" ${ready ? '' : 'disabled'}>${ready ? 'Claim' : 'Tomorrow'}</button></div>
-      <div class="shop">${PACKS.map(p => `<div class="panel product">
+      ${[['Classic packs', false], ['Element packs', true]].map(([title, themed]) => `<h3>${title}</h3>
+      <div class="shop">${PACKS.filter(p => !!p.els === themed).sort((x, y) => x.price - y.price).map(p => `<div class="panel product">
         <div class="product-art" style="--p:${p.c[0]}"><img src="${packArt(p)}" alt=""></div>
         <b class="product-name">${p.name}</b><div class="muted">${p.cards} cards · Lv ${p.lvl[0]}–${p.lvl[1]}</div>
+        ${p.els ? `<div class="muted">${p.els.map(k => `${ELEMENTS[k].icon} ${ELEMENTS[k].name}`).join(' · ')}</div>` : ''}
         <div class="oddsbar">${p.odds.map((o, i) => o ? `<i style="flex:${o};background:${RARITIES[i].color}"></i>` : '').join('')}</div>
         <div class="odds">${p.odds.map((o, i) => o ? `<div><span><i style="background:${RARITIES[i].color}"></i>${RARITIES[i].name}</span><b>${o}%</b></div>` : '').join('')}
           <div><span>✨ Shiny</span><b>${p.shiny}%</b></div></div>
         <button class="btn" data-buy="${p.id}" ${S.coins >= p.price ? '' : 'disabled'}>Buy · 🪙${p.price}</button>
-      </div>`).join('')}</div>
+      </div>`).join('')}</div>`).join('')}
       <p class="muted note">All coins are earned in the game. Sell cards or win battles to get more.</p>`;
   },
   market() {
@@ -236,7 +238,7 @@ const screens = {
       <div class="grid">${SPECIES.map(sp => {
         const got = S.seen.includes(sp.id);
         return `<button class="slot ${got ? '' : 'locked'}" data-avatar="${sp.id}" title="${got ? sp.name : '???'}" style="--r:${RARITIES[sp.rarity].color}">
-          <img src="${creatureArt(sp)}" alt="${got ? sp.name : 'Unknown'}"><span class="rar"></span></button>`;
+          <img loading="lazy" src="${creatureArt(sp)}" alt="${got ? sp.name : 'Unknown'}"><span class="rar"></span></button>`;
       }).join('')}</div>`;
   }
 };
@@ -262,7 +264,7 @@ function openPack(id) {
   if (!(S.packs[id] > 0)) return;
   S.packs[id]--; S.stats.opened++;
   pulled = Array.from({length: p.cards}, () => {
-    const sp = randomSpecies(pickRarity(p.odds));
+    const sp = randomSpecies(pickRarity(p.odds), p.els);
     const c = {id: S.nextId++, sp: sp.id, lvl: rnd(p.lvl[0], p.lvl[1]), xp: 0, finish: rollFinish(p)};
     c.isNew = !S.seen.includes(sp.id);
     if (c.isNew) S.seen.push(sp.id);
