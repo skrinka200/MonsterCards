@@ -574,11 +574,13 @@ async function refreshMarket() {
       const set = listedBundle(item.card);
       if (set) {
         const mine = item.seller_id === user.id;
-        peekable[item.id] = set;
-        return `<div class="listing bundle"><div class="listing-info"><b>Card set · ${set.length} cards</b>
-          <span class="muted seller">${mine ? 'Your listing' : `By ${esc(item.seller_name)}`}</span></div>
-          <div class="tiles">${set.map((c, i) => staticTile(c, `data-peek="${item.id}:${i}"`)).join('')}</div>
-          <div class="listing-info"><strong>🪙 ${Number(item.price)}</strong>
+        // The listing shows only the best card; the rest open with "Show all".
+        const best = set.slice().sort((x, y) => byId(y.sp).rarity - byId(x.sp).rarity || power(y) - power(x));
+        peekable[item.id] = best;
+        return `<div class="listing">${cardHTML(best[0])}<div class="listing-info">
+          <b>Card set</b><span class="muted">${set.length} cards</span>
+          <span class="muted seller">${mine ? 'Your listing' : `By ${esc(item.seller_name)}`}</span><strong>🪙 ${Number(item.price)}</strong>
+          <button class="btn alt" data-showset="${item.id}">Show all ${set.length}</button>
           ${mine ? `<button class="btn alt" data-tradecancel="${item.id}">Cancel listing</button>` : `<button class="btn" data-tradebuy="${item.id}">Buy all ${set.length}</button>`}</div></div>`;
       }
       const p = listedPack(item.card), sp = byId(item.card.sp), mine = item.seller_id === user.id;
@@ -661,6 +663,14 @@ function submitPackListing(id) {
     <button class="btn trade-primary" data-act="publishlisting">List pack</button>`, true);
   $('#listingPrice')?.focus(); $('#listingPrice')?.select();
 }
+function showSet(id) {
+  const set = peekable[id]; if (!set) return;
+  openModal(`<h2>Card set · ${set.length} cards</h2><p class="muted">Tap a card to see it.</p>
+    <div class="tiles">${set.map((c, i) => staticTile(c, `data-peek="${id}:${i}"`)).join('')}</div>
+    <button class="btn alt" data-act="hidemodal">Close</button>`);
+}
+// Closing these windows must not redraw the screen, or the loaded listings would disappear.
+function hideModal() { $('#modal').classList.add('hidden'); $('#modal').innerHTML = ''; }
 function setListingPrice(value) { const field = $('#listingPrice'); if (field) { field.value = value; field.focus(); } }
 async function listTradeCard() {
   if (!S.cards.length) return toast('You have no cards to trade');
@@ -750,6 +760,7 @@ const actions = {
   marketpack: listTradePack,
   marketbundle: listTradeBundle,
   bundlenext: submitBundleListing,
+  hidemodal: hideModal,
   publishlisting: publishTradeListing,
   sellmode() { sellMode = !sellMode; picked.clear(); render(); },
   sellpicked() {
@@ -840,11 +851,12 @@ document.addEventListener('click', e => {
   else if (d.open) openPack(d.open);
   else if (d.marketcard) submitTradeListing(d.marketcard);
   else if (d.marketpackid) submitPackListing(d.marketpackid);
+  else if (d.showset) showSet(d.showset);
   else if (d.bundlecard) toggleBundle(Number(d.bundlecard));
   else if (d.peek) {
     const [listing, i] = d.peek.split(':');
     const card = peekable[listing]?.[i];
-    if (card) openModal(`<div class="big">${cardHTML(card)}</div><button class="btn alt" data-act="close">Close</button>`);
+    if (card) openModal(`<div class="big">${cardHTML(card)}</div><button class="btn alt" data-showset="${listing}">Back</button>`);
   }
   else if (d.tradebuy) buyTradeListing(d.tradebuy);
   else if (d.tradecancel) cancelTradeListing(d.tradecancel);
