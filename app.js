@@ -34,10 +34,55 @@ const restockText = () => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
 
+/* ---------- sounds ---------- */
+// Made in the browser with Web Audio, so there are no sound files to upload.
+let audio;
+function sfx(name) {
+  if (!S.sound) return;
+  try {
+    audio ||= new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state === 'suspended') audio.resume();
+    const now = audio.currentTime;
+    const tone = (freq, at, length, type = 'triangle', volume = 0.12, to = freq) => {
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.type = type;
+      o.frequency.setValueAtTime(freq, now + at);
+      o.frequency.exponentialRampToValueAtTime(to, now + at + length);
+      g.gain.setValueAtTime(volume, now + at);
+      g.gain.exponentialRampToValueAtTime(0.001, now + at + length);
+      o.connect(g).connect(audio.destination);
+      o.start(now + at); o.stop(now + at + length);
+    };
+    const noise = (at, length, volume, cut) => {
+      const buffer = audio.createBuffer(1, Math.ceil(audio.sampleRate * length), audio.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length);
+      const src = audio.createBufferSource(), filter = audio.createBiquadFilter(), g = audio.createGain();
+      src.buffer = buffer; filter.type = 'lowpass'; filter.frequency.value = cut; g.gain.value = volume;
+      src.connect(filter).connect(g).connect(audio.destination);
+      src.start(now + at);
+    };
+    const notes = (list, step, length, type, volume) => list.forEach((f, i) => tone(f, i * step, length, type, volume));
+    ({
+      tear: () => { noise(0, 0.35, 0.3, 5000); tone(180, 0, 0.3, 'sawtooth', 0.05, 700); },
+      flip: () => noise(0, 0.12, 0.2, 2500),
+      rare: () => notes([523, 659, 784], 0.08, 0.3),
+      legend: () => { notes([523, 659, 784, 1047, 1319], 0.1, 0.5); notes([262, 330, 392], 0.1, 0.8, 'sine', 0.1); },
+      merge: () => { tone(200, 0, 0.6, 'sawtooth', 0.06, 900); notes([784, 1047, 1568].map(f => f), 0.09, 0.35); },
+      attack: () => { noise(0, 0.15, 0.35, 1800); tone(160, 0, 0.15, 'square', 0.1, 60); },
+      block: () => { tone(900, 0, 0.12, 'square', 0.06, 500); noise(0, 0.08, 0.2, 6000); },
+      ability: () => { tone(300, 0, 0.35, 'sawtooth', 0.09, 1200); noise(0.2, 0.25, 0.3, 3000); },
+      coin: () => notes([988, 1319], 0.07, 0.2, 'square', 0.05),
+      win: () => notes([523, 659, 784, 1047], 0.13, 0.35),
+      lose: () => notes([392, 330, 262, 196], 0.17, 0.35, 'sine', 0.14)
+    })[name]?.();
+  } catch (e) { /* sound is only a bonus */ }
+}
+
 /* ---------- save ---------- */
 function freshSave() {
   return {name:'Trainer', avatar:'nature0', coins:300, packs:{basic:2}, cards:[], seen:[], team:[],
-    nextId:1, lastGift:'', theme:'light', tradeKnownCoins:null, duelCode:'', stats:{opened:0, wins:0, losses:0, pvpWins:0, pvpLosses:0}};
+    nextId:1, lastGift:'', sound:true, theme:'light', tradeKnownCoins:null, duelCode:'', stats:{opened:0, wins:0, losses:0, pvpWins:0, pvpLosses:0}};
 }
 function cleanSave(raw) {
   const d = freshSave();
@@ -139,7 +184,7 @@ function tileHTML(c, extra = '') {
   return `<button class="tile ${c.finish} ${extra}" data-card="${c.id}" draggable="true" style="--r:${R.color};--bg-el:${E.bg}">
     <span class="pic"><img loading="lazy" decoding="async" src="${creatureArt(sp)}" alt="">
       <span class="el" title="${E.name}">${E.icon}</span><span class="lvl">Lv ${c.lvl}</span>${finish}
-      ${S.team.includes(c.id) ? '<span class="inteam">Team</span>' : ''}</span>
+      ${S.team.includes(c.id) ? '<span class="inteam">Team</span>' : ''}${c.locked ? '<span class="lockmark">🔒</span>' : ''}</span>
     <span class="info"><b>${sp.name}</b><span class="rarity">${R.name}${starsOf(c) ? ` <i class="stars">${starText(c)}</i>` : ''}</span>
       <span class="nums"><span title="HP">❤️${s.hp}</span><span title="Defense">🛡️${s.def}</span><span title="Attack">⚔️${s.pow}</span></span></span>
   </button>`;
@@ -337,18 +382,29 @@ function openPack(id) {
   save();
   shown = 0;
   openModal(`<div class="opening"><img src="${packArt(p)}" alt="Opening pack"></div>`);
-  setTimeout(() => { const o = $('.opening'); if (o) o.classList.add('tear'); }, 600);
+  setTimeout(() => { const o = $('.opening'); if (o) { o.classList.add('tear'); sfx('tear'); } }, 600);
   const run = ++battleRun;
   setTimeout(() => { if (run === battleRun) revealNext(id); }, 1150);
 }
 function revealNext(packId) {
   const c = pulled[shown++];
   const last = shown === pulled.length;
+  const r = byId(c.sp).rarity;
+  // Epic and legendary cards stay face down a little longer and light up.
+  const delay = r === 4 ? 0.9 : r === 3 ? 0.55 : 0.15;
+  const sparks = r >= 3 ? Array.from({length: r === 4 ? 28 : 14}, (_, i) =>
+    `<i style="--a:${i * (360 / (r === 4 ? 28 : 14))}deg;--d:${rnd(120, 230)}px;animation-delay:${delay + 0.35 + Math.random() * 0.25}s"></i>`).join('') : '';
   openModal(`<div class="muted">Card ${shown} of ${pulled.length}${c.isNew ? ' · <b>NEW!</b>' : ''}</div>
-    <div class="big reveal">${cardHTML(c)}</div>
+    <div class="big pull tier${r}" style="--r:${RARITIES[r].color};--delay:${delay}s">
+      ${r === 4 ? '<div class="rays"></div>' : ''}
+      <div class="pull-inner"><div class="front">${cardHTML(c)}</div><div class="back"><img src="${CARD_BACK}" alt=""></div></div>
+      <div class="sparks">${sparks}</div></div>
     <div class="row center">${last
       ? `<button class="btn" data-act="summary" data-id="${packId}">See all cards</button>`
       : `<button class="btn" data-act="next" data-id="${packId}">Next card</button><button class="btn alt" data-act="summary" data-id="${packId}">Reveal all</button>`}</div>`);
+  sfx('flip');
+  const at = shown;
+  if (r >= 2) setTimeout(() => { if (at === shown && $('.pull')) sfx(r === 4 ? 'legend' : 'rare'); }, (delay + 0.3) * 1000);
 }
 function summary(packId) {
   openModal(`<h2>Your new cards</h2><div class="result">${pulled.map(cardHTML).join('')}</div>
@@ -411,10 +467,12 @@ function showCard(id) {
     <small class="muted">Drag to turn the card · tap to flip it</small>
     <div>${c.lvl >= MAX_LEVEL ? 'Max level' : `XP ${c.xp} / ${xpNeed(c.lvl)}`}</div>
     ${mergeButton(c)}
-    <div class="row center"><button class="btn danger" data-sell="${c.id}">Sell 🪙${sellPrice(c)}</button>
+    <button class="btn alt" data-lock="${c.id}">${c.locked ? '🔓 Unlock card' : '🔒 Lock card'}</button>
+    <div class="row center"><button class="btn danger" data-sell="${c.id}" ${c.locked ? 'disabled' : ''}>Sell 🪙${sellPrice(c)}</button>
     <button class="btn alt" data-act="close">Close</button></div>`);
 }
 function sell(ids) {
+  ids = ids.filter(id => !S.cards.find(c => c.id === id)?.locked);
   const gone = S.cards.filter(c => ids.includes(c.id));
   S.coins += gone.reduce((a, c) => a + sellPrice(c), 0);
   S.cards = S.cards.filter(c => !ids.includes(c.id));
@@ -429,7 +487,7 @@ const mergeKey = c => `${c.sp}|${starsOf(c)}`;
 function mergeGroups() {
   const groups = new Map();
   S.cards.forEach(c => {
-    if (starsOf(c) >= MAX_STARS) return;
+    if (c.locked || starsOf(c) >= MAX_STARS) return;
     const key = mergeKey(c);
     groups.has(key) ? groups.get(key).push(c) : groups.set(key, [c]);
   });
@@ -456,27 +514,40 @@ function applyMerge({keep, used, result}) {
 }
 function mergeButton(c) {
   if (starsOf(c) >= MAX_STARS) return '<div class="muted">Maximum stars reached</div>';
-  const have = S.cards.filter(x => mergeKey(x) === mergeKey(c)).length;
+  if (c.locked) return '<div class="muted">Locked cards cannot be merged</div>';
+  const have = S.cards.filter(x => !x.locked && mergeKey(x) === mergeKey(c)).length;
   return have >= MERGE_COUNT ? `<button class="btn" data-mergecard="${c.id}">Merge ${MERGE_COUNT} → ${'★'.repeat(starsOf(c) + 1)}</button>`
     : `<div class="muted">Merge: you have ${have} of ${MERGE_COUNT} copies${starsOf(c) ? ` with ${starText(c)}` : ''}</div>`;
 }
 function mergePreview(id) {
   const c = S.cards.find(x => x.id === id); if (!c) return;
-  const list = S.cards.filter(x => mergeKey(x) === mergeKey(c));
-  if (list.length < MERGE_COUNT || starsOf(c) >= MAX_STARS) return;
+  const list = S.cards.filter(x => !x.locked && mergeKey(x) === mergeKey(c));
+  if (c.locked || list.length < MERGE_COUNT || starsOf(c) >= MAX_STARS) return;
   const {used, result} = mergePlan(list, id), before = stats(c), after = stats(result);
   openModal(`<h2>Merge ${byId(c.sp).name}</h2><div class="big">${cardHTML(result)}</div>
     <div>HP ${before.hp} → <b>${after.hp}</b> · DEF ${before.def} → <b>${after.def}</b> · ATK ${before.pow} → <b>${after.pow}</b></div>
     <div class="muted">Used up: ${used.map(u => `Lv ${u.lvl} ${FINISHES[u.finish].name}`).join(' and ')}</div>
     <div class="row center"><button class="btn" data-mergedo="${id}">Merge</button><button class="btn alt" data-act="close">Cancel</button></div>`);
 }
+// The three copies fly together and the upgraded card appears.
+let merging = false;
+function mergeAnimation(sources, result, done) {
+  merging = true;
+  const run = ++battleRun;
+  openModal(`<h2>Merging…</h2><div class="merge-stage">
+    ${sources.map((c, i) => `<div class="merge-src s${i}">${cardHTML(c)}</div>`).join('')}
+    <div class="merge-flash"></div><div class="merge-out">${cardHTML(result)}</div></div>`);
+  sfx('merge');
+  setTimeout(() => { merging = false; if (run === battleRun) done(); }, 2100);
+}
 function mergeNow(id) {
+  if (merging) return;
   const c = S.cards.find(x => x.id === id); if (!c) return;
-  const list = S.cards.filter(x => mergeKey(x) === mergeKey(c));
-  if (list.length < MERGE_COUNT || starsOf(c) >= MAX_STARS) return;
-  applyMerge(mergePlan(list, id)); save();
-  showCard(id);
-  toast(`${byId(c.sp).name} is now ${starText(c)}`);
+  const list = S.cards.filter(x => !x.locked && mergeKey(x) === mergeKey(c));
+  if (c.locked || list.length < MERGE_COUNT || starsOf(c) >= MAX_STARS) return;
+  const plan = mergePlan(list, id), sources = [plan.keep, ...plan.used].map(x => ({...x}));
+  applyMerge(plan); save();
+  mergeAnimation(sources, plan.keep, () => { showCard(id); toast(`${byId(c.sp).name} is now ${starText(c)}`); });
 }
 function mergeList() {
   const groups = mergeGroups(), view = paginate('merge', groups, 10);
@@ -491,11 +562,12 @@ function mergeList() {
     <button class="btn alt" data-act="close">Close</button>`);
 }
 function mergeRow(key) {
-  const list = S.cards.filter(c => mergeKey(c) === key);
+  const list = S.cards.filter(c => !c.locked && mergeKey(c) === key);
   if (list.length < MERGE_COUNT) return;
-  const plan = mergePlan(list);
-  applyMerge(plan); save(); mergeList(); render();
-  toast(`${byId(plan.keep.sp).name} is now ${starText(plan.keep)}`);
+  if (merging) return;
+  const plan = mergePlan(list), sources = [plan.keep, ...plan.used].map(x => ({...x}));
+  applyMerge(plan); save(); render();
+  mergeAnimation(sources, plan.keep, () => { mergeList(); toast(`${byId(plan.keep.sp).name} is now ${starText(plan.keep)}`); });
 }
 function mergeAll() {
   let count = 0;
@@ -511,6 +583,7 @@ function mergeAll() {
     });
   }
   save(); mergeList(); render();
+  if (count) sfx('merge');
   toast(`Done: ${count} merges`);
 }
 
@@ -577,7 +650,7 @@ function fight(i) {
   }
   // One card acts. Returns the line for the log.
   function act(att, tgt, move, guarded, side) {
-    if (move === 'defend') { att.energy = Math.min(ENERGY_MAX, att.energy + 1); return `<b>${att.sp.name}</b> defends`; }
+    if (move === 'defend') { sfx('block'); att.energy = Math.min(ENERGY_MAX, att.energy + 1); return `<b>${att.sp.name}</b> defends`; }
     const special = move === 'ability';
     att.energy = special ? att.energy - ABILITY_COST : Math.min(ENERGY_MAX, att.energy + 1);
     const strong = ELEMENTS[att.sp.el].strong.includes(tgt.sp.el);
@@ -585,6 +658,7 @@ function fight(i) {
     const raw = stats(att.c).pow * (special ? 1.8 : 1) * (strong ? 1.5 : weak ? 0.75 : 1) * (0.85 + Math.random() * 0.3);
     const dmg = Math.max(2, Math.round(raw * 60 / (60 + stats(tgt.c).def) * (guarded ? 0.3 : 1)));
     tgt.hp = Math.max(0, tgt.hp - dmg);
+    sfx(guarded ? 'block' : special ? 'ability' : 'attack');
     $('#' + side).classList.remove('hit'); void $('#' + side).offsetWidth; $('#' + side).classList.add('hit');
     return `<b>${att.sp.name}</b> ${special ? `uses ${att.sp.ability}` : 'attacks'}: −${dmg}${guarded ? ' · Blocked' : ''}${strong ? ' · Super effective!' : weak ? ' · Not very effective' : ''}`;
   }
@@ -619,6 +693,7 @@ function fight(i) {
       if (c.lvl > from) ups.push(`${byId(c.sp).name} → Lv ${c.lvl}`);
     });
     save();
+    sfx(won ? 'win' : 'lose');
     $('#moves').innerHTML = ''; $('#intent').innerHTML = '';
     $('#log').innerHTML = `<h2>${won ? '🏆 Victory!' : '💀 Defeat'}</h2>+🪙${coins} · +${xp} XP${ups.length ? '<br>⬆️ ' + ups.join(', ') : ''}`;
     $('#bbtn').innerHTML = `<button class="btn" data-fight="${i}">Fight again</button><button class="btn alt" data-act="close">Close</button>`;
@@ -632,6 +707,7 @@ function settings() {
     <div class="row center">
       <button class="btn ${S.theme === 'light' ? '' : 'alt'}" data-theme-set="light">☀️ Light mode</button>
       <button class="btn ${S.theme === 'dark' ? '' : 'alt'}" data-theme-set="dark">🌙 Dark mode</button></div>
+    <div class="row center"><button class="btn ${S.sound ? '' : 'alt'}" data-act="sound">${S.sound ? '🔊 Sounds on' : '🔇 Sounds off'}</button></div>
     <h3>Backup</h3><textarea id="backup" placeholder="Save code"></textarea>
     <div class="row center"><button class="btn alt" data-act="export">Create save code</button>
       <button class="btn alt" data-act="import">Load save code</button></div>
@@ -699,7 +775,7 @@ async function listTradeBundle() {
   bundlePicker();
 }
 function bundlePicker() {
-  const view = paginate('bundle', S.cards.slice().sort((a, b) => b.id - a.id));
+  const view = paginate('bundle', S.cards.filter(c => !c.locked).sort((a, b) => b.id - a.id));
   openModal(`<h2>Choose cards for the set</h2><p class="muted">Pick 2 to ${BUNDLE_MAX} cards. They are sold together for one price.</p>
     <div class="tiles">${view.items.map(c => tileHTML(c, bundle.has(c.id) ? 'picked' : '').replace('data-card=', 'data-bundlecard=').replace(' draggable="true"', '')).join('')}</div>${view.pager}
     <div class="row center"><button class="btn" data-act="bundlenext" ${bundle.size >= 2 ? '' : 'disabled'}>Set price · ${bundle.size} cards</button><button class="btn alt" data-act="close">Cancel</button></div>`);
@@ -760,7 +836,7 @@ async function listTradeCard() {
   tradePicker();
 }
 function tradePicker() {
-  const view = paginate('trade', S.cards.slice().sort((a, b) => b.id - a.id));
+  const view = paginate('trade', S.cards.filter(c => !c.locked).sort((a, b) => b.id - a.id));
   openModal(`<h2>Choose a card to list</h2><p class="muted">The card is removed from your local collection until it is bought or you cancel the listing.</p>
     <div class="tiles">${view.items.map(c => tileHTML(c)).join('')}</div>${view.pager}<button class="btn alt" data-act="close">Cancel</button>`);
   document.querySelectorAll('#modal [data-card]').forEach(el => { el.dataset.marketcard = el.dataset.card; delete el.dataset.card; });
@@ -782,7 +858,7 @@ async function publishTradeListing() {
   if (publishing) return;
   const c = pendingListingCard;
   const pack = listedPack(c), set = listedBundle(c);
-  const owned = card => S.cards.some(x => x.id === card.id);
+  const owned = card => S.cards.some(x => x.id === card.id && !x.locked);
   if (!c || !(pack ? S.packs[pack.id] > 0 : (set || [c]).every(owned))) return;
   const price = Number($('#listingPrice')?.value);
   if (!Number.isInteger(price) || price < 1 || price > 1000000) return toast('Enter a whole number from 1 to 1000000');
@@ -836,6 +912,7 @@ const actions = {
     save(); render(); toast('Gift claimed: 150 coins and a Meadow Pack');
   },
   sortmenu() { sortOpen = !sortOpen; render(); },
+  sound() { S.sound = !S.sound; save(); settings(); sfx('coin'); },
   marketrefresh: refreshMarket,
   marketlist: listTradeCard,
   marketpack: listTradePack,
@@ -949,13 +1026,14 @@ document.addEventListener('click', e => {
     if (S.coins < p.price) return;
     S.stock.bought[p.id] = (S.stock.bought[p.id] || 0) + 1;
     S.coins -= p.price; S.packs[p.id] = (S.packs[p.id] || 0) + 1;
-    save(); render(); toast(`${p.name} added to your inventory`);
+    sfx('coin'); save(); render(); toast(`${p.name} added to your inventory`);
   }
   else if (d.mergecard) mergePreview(Number(d.mergecard));
   else if (d.mergedo) mergeNow(Number(d.mergedo));
   else if (d.mergerow) mergeRow(d.mergerow);
   else if (d.card) {
     const id = Number(d.card);
+    if (sellMode && S.cards.find(c => c.id === id)?.locked) return toast('This card is locked');
     if (sellMode) { picked.has(id) ? picked.delete(id) : picked.add(id); render(); }
     else showCard(id);
   }
@@ -966,9 +1044,13 @@ document.addEventListener('click', e => {
     else return toast('The team is full. Tap a selected card to remove it.');
     save(); teamPicker();
   }
+  else if (d.lock) {
+    const card = S.cards.find(c => c.id === Number(d.lock));
+    if (card) { card.locked = !card.locked; picked.delete(card.id); save(); render(); showCard(card.id); }
+  }
   else if (d.sell) {
     const card = S.cards.find(c => c.id === Number(d.sell));
-    if (card) { const price = sellPrice(card); sell([card.id]); closeModal(); toast(`Sold for 🪙${price}`); }
+    if (card && !card.locked) { const price = sellPrice(card); sell([card.id]); closeModal(); toast(`Sold for 🪙${price}`); }
   }
   else if (d.fight) fight(Number(d.fight));
   else if (d.move) battleMove?.(d.move);
