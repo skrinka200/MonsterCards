@@ -196,8 +196,9 @@ const screens = {
   inventory() {
     const packs = PACKS.filter(p => S.packs[p.id] > 0);
     const count = el => S.cards.filter(c => byId(c.sp).el === el).length;
-    if (filter !== 'all' && !count(filter)) filter = 'all';
-    const cards = S.cards.filter(c => filter === 'all' || byId(c.sp).el === filter);
+    const damaged = S.cards.filter(c => c.finish === 'damaged').length;
+    if (filter !== 'all' && !(filter === 'damaged' ? damaged : count(filter))) filter = 'all';
+    const cards = S.cards.filter(c => filter === 'all' || (filter === 'damaged' ? c.finish === 'damaged' : byId(c.sp).el === filter));
     const order = {
       manual: () => 0,
       new: (a, b) => b.id - a.id,
@@ -217,6 +218,7 @@ const screens = {
         <button class="btn alt" data-act="mergelist">Merge${mergeGroups().length ? ` <span class="count">${mergeGroups().length}</span>` : ''}</button>
         <button class="btn alt" data-act="sellmode">${sellMode ? 'Cancel' : 'Sell'}</button>` : ''}</div>
       ${S.cards.length ? `<div class="chips filters">${chip('all', 'All', S.cards.length)}
+        ${damaged ? chip('damaged', '🩹 Damaged', damaged) : ''}
         ${Object.entries(ELEMENTS).filter(([k]) => count(k)).map(([k, e]) => chip(k, `${e.icon} ${e.name}`, count(k))).join('')}</div>
         ${tileGroups(view.items, cards)}
         ${view.pager}
