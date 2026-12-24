@@ -1,6 +1,6 @@
 'use strict';
 const KEY = 'wildlings-save-v1';
-const MAX_LEVEL = 50;
+const MAX_LEVEL = 999;
 const MAX_STARS = 3, MERGE_COUNT = 3, STAR_BONUS = 0.2;
 const starsOf = c => Math.min(MAX_STARS, Math.max(0, Math.floor(Number(c.stars) || 0)));
 const starText = c => '★'.repeat(starsOf(c));
