@@ -179,52 +179,60 @@ const screens = {
   shop() {
     const ready = S.lastGift !== new Date().toDateString();
     return `<h2>Shop</h2>
-      <div class="panel row"><div style="margin-right:auto"><b>🎁 Daily gift</b><div class="muted">150 coins and a Meadow Pack</div></div>
-        <button class="btn" data-act="gift" ${ready ? '' : 'disabled'}>${ready ? 'Claim' : 'Come back tomorrow'}</button></div>
-      <div class="shop">${PACKS.map(p => `<div class="panel">
-        <img src="${packArt(p)}" alt="">
-        <b>${p.name}</b><div class="muted">${p.cards} cards · Lv ${p.lvl[0]}–${p.lvl[1]}</div>
-        <div class="odds">${p.odds.map((o, i) => o ? `<div style="color:${RARITIES[i].color}"><span>${RARITIES[i].name}</span><b>${o}%</b></div>` : '').join('')}
+      <div class="hero"><span class="hero-ico">🎁</span><div><b>Daily gift</b><small>150 coins and a Meadow Pack</small></div>
+        <button class="btn" data-act="gift" ${ready ? '' : 'disabled'}>${ready ? 'Claim' : 'Tomorrow'}</button></div>
+      <div class="shop">${PACKS.map(p => `<div class="panel product">
+        <div class="product-art" style="--p:${p.c[0]}"><img src="${packArt(p)}" alt=""></div>
+        <b class="product-name">${p.name}</b><div class="muted">${p.cards} cards · Lv ${p.lvl[0]}–${p.lvl[1]}</div>
+        <div class="oddsbar">${p.odds.map((o, i) => o ? `<i style="flex:${o};background:${RARITIES[i].color}"></i>` : '').join('')}</div>
+        <div class="odds">${p.odds.map((o, i) => o ? `<div><span><i style="background:${RARITIES[i].color}"></i>${RARITIES[i].name}</span><b>${o}%</b></div>` : '').join('')}
           <div><span>✨ Shiny</span><b>${p.shiny}%</b></div></div>
-        <button class="btn" data-buy="${p.id}" ${S.coins >= p.price ? '' : 'disabled'} style="margin-top:auto">Buy 🪙${p.price}</button>
+        <button class="btn" data-buy="${p.id}" ${S.coins >= p.price ? '' : 'disabled'}>Buy · 🪙${p.price}</button>
       </div>`).join('')}</div>
-      <p class="muted" style="margin-top:10px">All coins are earned in the game. Sell cards or win battles to get more.</p>`;
+      <p class="muted note">All coins are earned in the game. Sell cards or win battles to get more.</p>`;
   },
   market() {
-    return `<h2>Card market</h2><p class="muted" style="margin-bottom:10px">Buy and sell cards using your trade coins: 🪙${S.coins}.</p>
-      <div class="row" style="margin-bottom:10px"><button class="btn" data-act="marketrefresh">Refresh listings</button>
-        <button class="btn alt" data-act="marketlist">List a card</button></div>
-      <div id="marketListings" class="shop"><p class="muted">${tradeLoading ? 'Loading trades…' : 'Press Refresh listings to load the marketplace.'}</p></div>`;
+    return `<h2>Card market</h2>
+      <div class="hero"><span class="hero-ico">🪙</span><div><b>${S.coins} coins</b><small>Your trade wallet</small></div></div>
+      <div class="actions"><button class="btn" data-act="marketlist">List a card</button>
+        <button class="btn alt" data-act="marketrefresh">Refresh</button></div>
+      <div id="marketListings" class="shop"><p class="muted">${tradeLoading ? 'Loading trades…' : 'Press Refresh to load the marketplace.'}</p></div>`;
   },
   battle() {
     const team = S.team.map(id => S.cards.find(c => c.id === id));
     return `<h2>Battle</h2>
-      <p class="muted" style="margin-bottom:10px">Pick up to 3 cards. Winners earn coins, and your cards earn XP and level up.</p>
-      <div class="team">${[0,1,2].map(i => team[i]
-        ? `<button data-act="pickteam">${cardHTML(team[i])}</button>`
-        : '<button class="empty-card" data-act="pickteam" aria-label="Choose card">+</button>').join('')}</div>
-      <div class="row center" style="margin-bottom:14px">
-        <button class="btn alt" data-act="pickteam">Choose team</button>
-        <button class="btn alt" data-act="best">Best team</button></div>
-      <h3>Battle routes · ${ARENAS.length} challenges</h3>
-      <div class="arena-list">${ARENAS.map((a, i) => `<div class="panel row"><div style="margin-right:auto"><b>${a.name}${a.boss ? ' · BOSS' : ''}</b>
-        <div class="muted">${a.boss ? 'Boss duel' : `${a.size} opponents`} · Lv ${a.lvl[0]}–${a.lvl[1]} · 🪙${a.coins} · ${a.xp} XP</div></div>
-        <button class="btn" data-fight="${i}" ${team.length ? '' : 'disabled'}>Fight</button></div>`).join('')}</div>
-      <div class="panel muted"><b>Element strengths (1.5× damage)</b><br>
-        ${Object.values(ELEMENTS).map(e => `${e.icon} ${e.name} → ${e.strong.map(k => ELEMENTS[k].icon).join(' ')}`).join('<br>')}</div>`;
+      <div class="panel squad"><div class="squad-head"><b>Your team <span class="muted">${team.length}/3</span></b>
+        <button class="link" data-act="best">Best team</button></div>
+        <div class="team">${[0,1,2].map(i => team[i]
+          ? `<button data-act="pickteam">${cardHTML(team[i])}</button>`
+          : '<button class="empty-card" data-act="pickteam" aria-label="Choose card">+</button>').join('')}</div>
+        <button class="btn alt wide" data-act="pickteam">Choose team</button>
+        <p class="muted">Winners earn coins, and your cards earn XP and level up.</p></div>
+      <h3>Battle routes <span class="muted">${ARENAS.length}</span></h3>
+      <div class="arena-list">${ARENAS.map((a, i) => {
+        const gap = a.name.indexOf(' ');
+        return `<div class="route ${a.boss ? 'boss' : ''}"><span class="route-ico">${a.name.slice(0, gap)}</span>
+          <div class="route-info"><b>${a.name.slice(gap + 1)}${a.boss ? ' <em>Boss</em>' : ''}</b>
+          <small>${a.boss ? 'Boss duel' : `${a.size} opponents`} · Lv ${a.lvl[0]}–${a.lvl[1]}</small>
+          <small class="reward">🪙${a.coins} · ${a.xp} XP</small></div>
+          <button class="btn" data-fight="${i}" ${team.length ? '' : 'disabled'}>Fight</button></div>`;
+      }).join('')}</div>
+      <h3>Element strengths <span class="muted">1.5× damage</span></h3>
+      <div class="panel strengths">${Object.values(ELEMENTS).map(e => `<div><span>${e.icon} ${e.name}</span><b>${e.strong.map(k => ELEMENTS[k].icon).join(' ')}</b></div>`).join('')}</div>`;
   },
   account() {
     const best = S.cards.slice().sort((a, b) => power(b) - power(a))[0];
     return `<h2>Account</h2>
-      <div class="panel row"><img class="avatar" src="${creatureArt(byId(S.avatar) || SPECIES[0])}" alt="Avatar">
+      <div class="panel profile"><img class="avatar" src="${creatureArt(byId(S.avatar) || SPECIES[0])}" alt="Avatar">
         <div><input type="text" id="name" maxlength="16" value="${esc(S.name)}" aria-label="Player name">
-        <div class="muted">Tap a discovered creature below to use it as your avatar.</div></div></div>
+        <div class="muted">Tap a discovered creature in the collection to make it your avatar.</div></div></div>
       <div class="statgrid">
         <div><b>${S.stats.opened}</b>Packs opened</div><div><b>${S.cards.length}</b>Cards owned</div>
         <div><b>${S.stats.wins}</b>Battles won</div><div><b>${S.stats.losses}</b>Battles lost</div>
         <div><b>${S.seen.length}/${SPECIES.length}</b>Discovered</div><div><b>${best ? byId(best.sp).name : '—'}</b>Strongest card</div></div>
       <h3>Trade wallet</h3><div class="panel"><b>🪙 ${S.coins} coins available for card trades</b><div class="muted" style="margin-top:5px">Earn coins from battles and use them in the card market.</div></div>
-      <h3>Collection</h3>
+      <h3>Collection <span class="muted">${S.seen.length}/${SPECIES.length}</span></h3>
+      <div class="progress"><i style="width:${100 * S.seen.length / SPECIES.length}%"></i></div>
       <div class="grid">${SPECIES.map(sp => {
         const got = S.seen.includes(sp.id);
         return `<button class="slot ${got ? '' : 'locked'}" data-avatar="${sp.id}" title="${got ? sp.name : '???'}" style="--r:${RARITIES[sp.rarity].color}">
