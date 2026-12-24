@@ -154,7 +154,9 @@ function paginate(key, list, size = PAGE_SIZE) {
   return {items: list.slice(at * size, (at + 1) * size), pager: count < 2 ? '' :
     `<div class="pager">${btn(0, '«', 'First page')}${btn(at - 1, '‹', 'Previous page')}<span>${at + 1} / ${count}</span>${btn(at + 1, '›', 'Next page')}${btn(count - 1, '»', 'Last page')}</div>`};
 }
-const SORTS = {manual:'My order', new:'Newest', rarity:'Rarity', element:'Element', level:'Level', power:'Power'};
+const SORTS = {manual:'My order', new:'Newest', rarity:'Rarity', element:'Element', level:'Level', power:'Power', merged:'★ Merged only'};
+// Own drop-down instead of <select>, which opens the Android system menu.
+let sortOpen = false;
 // Rarity and element sorting also split the cards into titled groups.
 function tileGroups(cards, all) {
   const tiles = list => `<div class="tiles">${list.map(c => tileHTML(c, picked.has(c.id) ? 'picked' : '')).join('')}</div>`;
@@ -198,14 +200,16 @@ const screens = {
     const count = el => S.cards.filter(c => byId(c.sp).el === el).length;
     const damaged = S.cards.filter(c => c.finish === 'damaged').length;
     if (filter !== 'all' && !(filter === 'damaged' ? damaged : count(filter))) filter = 'all';
-    const cards = S.cards.filter(c => filter === 'all' || (filter === 'damaged' ? c.finish === 'damaged' : byId(c.sp).el === filter));
+    const cards = S.cards.filter(c => filter === 'all' || (filter === 'damaged' ? c.finish === 'damaged' : byId(c.sp).el === filter))
+      .filter(c => sort !== 'merged' || starsOf(c));
     const order = {
       manual: () => 0,
       new: (a, b) => b.id - a.id,
       rarity: (a, b) => byId(b.sp).rarity - byId(a.sp).rarity || power(b) - power(a),
       element: (a, b) => Object.keys(ELEMENTS).indexOf(byId(a.sp).el) - Object.keys(ELEMENTS).indexOf(byId(b.sp).el) || power(b) - power(a),
       level: (a, b) => b.lvl - a.lvl,
-      power: (a, b) => power(b) - power(a)
+      power: (a, b) => power(b) - power(a),
+      merged: (a, b) => starsOf(b) - starsOf(a) || power(b) - power(a)
     };
     cards.sort(order[sort]);
     const view = paginate('inv', cards);
@@ -214,12 +218,14 @@ const screens = {
     return `${packs.length ? `<section class="inv-packs"><h2>Packs</h2><div class="packlist">${packs.map(p => `<button class="packrow" data-pack="${p.id}">
         <img src="${packArt(p)}" alt=""><span><b>${p.name}</b><span class="muted">${p.cards} cards · you have ${S.packs[p.id]}</span></span><span class="go">Open</span></button>`).join('')}</div></section>` : ''}
       <div class="inv-head"><h2>Cards <span class="muted">${S.cards.length}</span></h2>
-        ${S.cards.length ? `<label>Sort <select id="sort">${Object.entries(SORTS).map(([k, n]) => `<option value="${k}" ${k === sort ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+        ${S.cards.length ? `<div class="sortmenu"><button class="sortbtn" data-act="sortmenu" aria-expanded="${sortOpen}">Sort: <b>${SORTS[sort]}</b> ▾</button>
+          ${sortOpen ? `<div class="sortlist">${Object.entries(SORTS).map(([k, n]) => `<button class="${k === sort ? 'on' : ''}" data-sort="${k}">${n}</button>`).join('')}</div>` : ''}</div>
         <button class="btn alt" data-act="mergelist">Merge${mergeGroups().length ? ` <span class="count">${mergeGroups().length}</span>` : ''}</button>
         <button class="btn alt" data-act="sellmode">${sellMode ? 'Cancel' : 'Sell'}</button>` : ''}</div>
       ${S.cards.length ? `<div class="chips filters">${chip('all', 'All', S.cards.length)}
         ${damaged ? chip('damaged', '🩹 Damaged', damaged) : ''}
         ${Object.entries(ELEMENTS).filter(([k]) => count(k)).map(([k, e]) => chip(k, `${e.icon} ${e.name}`, count(k))).join('')}</div>
+        ${sort === 'merged' && !cards.length ? '<p class="muted">No merged cards here yet. Merge 3 copies of a card to get a ★.</p>' : ''}
         ${tileGroups(view.items, cards)}
         ${view.pager}
         <p class="muted" style="margin-top:12px">${sellMode ? 'Tap the cards you want to sell.' : sort === 'manual' ? 'Tap a card to see it. Drag cards to change their order.' : 'Tap a card to see it.'}</p>`
@@ -829,6 +835,7 @@ const actions = {
     S.lastGift = today; S.coins += 150; S.packs.basic = (S.packs.basic || 0) + 1;
     save(); render(); toast('Gift claimed: 150 coins and a Meadow Pack');
   },
+  sortmenu() { sortOpen = !sortOpen; render(); },
   marketrefresh: refreshMarket,
   marketlist: listTradeCard,
   marketpack: listTradePack,
@@ -920,6 +927,7 @@ document.addEventListener('click', e => {
       list?.scrollIntoView({block: 'start'});
     }
   }
+  else if (d.sort) { sort = d.sort; sortOpen = false; pages.inv = 0; render(); }
   else if (d.filter) { filter = d.filter; pages.inv = 0; render(); }
   else if (d.pack) showPack(d.pack);
   else if (d.open) openPack(d.open);
@@ -971,8 +979,11 @@ document.addEventListener('click', e => {
   else if (d.themeSet) { S.theme = d.themeSet; save(); render(); settings(); }
   else if (d.act) actions[d.act](el);
 });
+// A tap anywhere else closes the sort menu.
+document.addEventListener('click', e => {
+  if (sortOpen && !e.target.closest('.sortmenu') && document.contains(e.target)) { sortOpen = false; render(); }
+});
 document.addEventListener('change', e => {
-  if (e.target.id === 'sort') { sort = e.target.value; pages.inv = 0; render(); }
   if (e.target.id === 'name') { S.name = e.target.value.trim() || 'Trainer'; save(); }
 });
 
