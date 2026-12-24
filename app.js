@@ -11,6 +11,29 @@ const byId = id => SPECIES_BY_ID.get(id);
 const packById = id => PACKS.find(p => p.id === id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
+/* ---------- shop stock ---------- */
+// The stock changes every 5 minutes. It is computed from the time, so reloading does not reroll it.
+const STOCK_MS = 5 * 60 * 1000;
+const stockSlot = () => Math.floor(Date.now() / STOCK_MS);
+function stockRoll(text) {
+  let h = 2166136261;
+  for (const ch of text) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+function stockLeft(p) {
+  const slot = stockSlot();
+  if (S.stock?.slot !== slot) S.stock = {slot, bought:{}};
+  if (stockRoll(`${slot}:${p.id}`) * 100 >= p.stock) return 0;
+  const size = 1 + Math.floor(stockRoll(`${slot}:${p.id}:n`) * p.max);
+  return Math.max(0, size - (S.stock.bought[p.id] || 0));
+}
+const restockText = () => {
+  const s = Math.ceil((STOCK_MS - Date.now() % STOCK_MS) / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+
 /* ---------- save ---------- */
 function freshSave() {
   return {name:'Trainer', avatar:'nature0', coins:300, packs:{basic:2}, cards:[], seen:[], team:[],
@@ -198,6 +221,7 @@ const screens = {
     return `<h2>Shop</h2>
       <div class="hero"><span class="hero-ico">🎁</span><div><b>Daily gift</b><small>150 coins and a Meadow Pack</small></div>
         <button class="btn" data-act="gift" ${ready ? '' : 'disabled'}>${ready ? 'Claim' : 'Tomorrow'}</button></div>
+      <p class="muted restock">New stock in <b id="restock">${restockText()}</b></p>
       ${[['Classic packs', false], ['Element packs', true]].map(([title, themed]) => `<h3>${title}</h3>
       <div class="shop">${PACKS.filter(p => !!p.els === themed).sort((x, y) => x.price - y.price).map(p => `<div class="panel product">
         <div class="product-art" style="--p:${p.c[0]}"><img src="${packArt(p)}" alt=""></div>
@@ -206,7 +230,8 @@ const screens = {
         <div class="oddsbar">${p.odds.map((o, i) => o ? `<i style="flex:${o};background:${RARITIES[i].color}"></i>` : '').join('')}</div>
         <div class="odds">${p.odds.map((o, i) => o ? `<div><span><i style="background:${RARITIES[i].color}"></i>${RARITIES[i].name}</span><b>${o}%</b></div>` : '').join('')}
           <div><span>✨ Shiny</span><b>${p.shiny}%</b></div></div>
-        <button class="btn" data-buy="${p.id}" ${S.coins >= p.price ? '' : 'disabled'}>Buy · 🪙${p.price}</button>
+        <div class="stock ${stockLeft(p) ? '' : 'out'}">${stockLeft(p) ? `In stock: ${stockLeft(p)}` : 'Out of stock'} <small>· chance ${p.stock}%</small></div>
+        <button class="btn" data-buy="${p.id}" ${stockLeft(p) && S.coins >= p.price ? '' : 'disabled'}>${stockLeft(p) ? `Buy · 🪙${p.price}` : 'Sold out'}</button>
       </div>`).join('')}</div>`).join('')}
       <p class="muted note">All coins are earned in the game. Sell cards or win battles to get more.</p>`;
   },
@@ -214,6 +239,7 @@ const screens = {
     return `<h2>Card market</h2>
       <div class="hero"><span class="hero-ico">🪙</span><div><b>${S.coins} coins</b><small>Your trade wallet</small></div></div>
       <div class="actions"><button class="btn" data-act="marketlist">List a card</button>
+        <button class="btn" data-act="marketpack">Sell a pack</button>
         <button class="btn alt" data-act="marketrefresh">Refresh</button></div>
       <div id="marketListings" class="listings"><p class="muted">${tradeLoading ? 'Loading trades…' : 'Press Refresh to load the marketplace.'}</p></div>`;
   },
@@ -531,16 +557,45 @@ async function refreshMarket() {
     if (error) throw error;
     const {data:{user}} = await tradeClient.auth.getUser();
     const host = $('#marketListings'); if (!host) return;
-    data = data.filter(item => byId(item.card?.sp) && FINISHES[item.card.finish]);
+    data = data.filter(item => validListing(item.card));
     host.innerHTML = data.length ? data.map(item => {
-      const sp = byId(item.card.sp), mine = item.seller_id === user.id;
-      return `<div class="listing">${cardHTML(item.card)}<div class="listing-info">
-        <b>${esc(sp?.name || 'Card')}</b><span class="muted">Lv ${Number(item.card.lvl) || 1}${sp ? ` · ${RARITIES[sp.rarity].name}` : ''}</span>
+      const p = listedPack(item.card), sp = byId(item.card.sp), mine = item.seller_id === user.id;
+      return `<div class="listing">${p ? `<img class="listing-pack" src="${packArt(p)}" alt="">` : cardHTML(item.card)}<div class="listing-info">
+        <b>${esc(p ? p.name : sp.name)}</b><span class="muted">${p ? `Pack · ${p.cards} cards` : `Lv ${Number(item.card.lvl) || 1} · ${RARITIES[sp.rarity].name}`}</span>
         <span class="muted seller">${mine ? 'Your listing' : `By ${esc(item.seller_name)}`}</span><strong>🪙 ${Number(item.price)}</strong>
         ${mine ? `<button class="btn alt" data-tradecancel="${item.id}">Cancel listing</button>` : `<button class="btn" data-tradebuy="${item.id}">Buy</button>`}</div></div>`;
-    }).join('') : '<p class="muted">No cards listed yet.</p>';
+    }).join('') : '<p class="muted">Nothing listed yet.</p>';
   } catch (error) { const host = $('#marketListings'); if (host) host.innerHTML = `<p class="muted">${esc(tradeError(error))}</p>`; }
   finally { tradeLoading = false; }
+}
+// A listed pack is stored in the card column, so the database needs no change.
+const packListing = id => ({sp:'pack', finish:'pack', lvl:1, pack:id});
+const listedPack = item => item?.sp === 'pack' ? packById(item.pack) : undefined;
+const validListing = item => !!(listedPack(item) || (byId(item?.sp) && FINISHES[item.finish]));
+function receiveListing(item) {
+  const p = listedPack(item);
+  if (p) S.packs[p.id] = (S.packs[p.id] || 0) + 1;
+  else { item.id = S.nextId++; S.cards.push(item); }
+}
+async function listTradePack() {
+  if (!PACKS.some(p => S.packs[p.id] > 0)) return toast('You have no packs to sell');
+  try { await ensureTradeAccount(); }
+  catch (error) { return toast(tradeError(error)); }
+  openModal(`<h2>Choose a pack to sell</h2><p class="muted">The pack leaves your inventory until it is bought or you cancel the listing.</p>
+    <div class="packlist">${PACKS.filter(p => S.packs[p.id] > 0).map(p => `<button class="packrow" data-marketpackid="${p.id}">
+      <img src="${packArt(p)}" alt=""><span><b>${p.name}</b><span class="muted">you have ${S.packs[p.id]}</span></span><span class="go">Sell</span></button>`).join('')}</div>
+    <button class="btn alt" data-act="close">Cancel</button>`);
+}
+function submitPackListing(id) {
+  const p = packById(id); if (!p || !(S.packs[id] > 0)) return;
+  pendingListingCard = packListing(id);
+  openModal(`<div class="trade-head"><button class="trade-back" data-act="close" aria-label="Back">←</button><div><h2>Set your price</h2><p class="muted">Choose what you want for this pack</p></div></div>
+    <div class="price-preview"><img class="pack-preview" src="${packArt(p)}" alt=""><div><b>${p.name}</b><span>${p.cards} cards · shop price 🪙${p.price}</span></div></div>
+    <label class="trade-field">Price in coins<input id="listingPrice" type="number" min="1" max="1000000" step="1" inputmode="numeric" value="${p.price}" required></label>
+    <div class="trade-quick"><span>Quick prices</span><div class="row">${[1, 1.5, 2, 3].map(m => `<button class="chip-btn" data-price="${Math.round(p.price * m)}">${Math.round(p.price * m)}</button>`).join('')}</div></div>
+    <p class="trade-hint">Your pack stays in the marketplace until someone buys it or you cancel the listing.</p>
+    <button class="btn trade-primary" data-act="publishlisting">List pack</button>`, true);
+  $('#listingPrice')?.focus(); $('#listingPrice')?.select();
 }
 function setListingPrice(value) { const field = $('#listingPrice'); if (field) { field.value = value; field.focus(); } }
 async function listTradeCard() {
@@ -568,30 +623,36 @@ async function submitTradeListing(id) {
     <button class="btn trade-primary" data-act="publishlisting">List card</button>`, true);
   $('#listingPrice')?.focus(); $('#listingPrice')?.select();
 }
+let publishing = false;
 async function publishTradeListing() {
+  if (publishing) return;
   const c = pendingListingCard;
-  if (!c || !S.cards.some(x => x.id === c.id)) return;
+  const pack = listedPack(c);
+  if (!c || !(pack ? S.packs[pack.id] > 0 : S.cards.some(x => x.id === c.id))) return;
   const price = Number($('#listingPrice')?.value);
   if (!Number.isInteger(price) || price < 1 || price > 1000000) return toast('Enter a whole number from 1 to 1000000');
+  publishing = true;
   try {
     await ensureTradeAccount();
     const {error} = await tradeClient.rpc('trade_list', {p_card:c, p_price:price, p_name:S.name});
     if (error) throw error;
-    S.cards = S.cards.filter(x => x.id !== c.id); S.team = S.team.filter(x => x !== c.id); pendingListingCard = null; save(); closeModal(); await refreshMarket();
-    toast('Card listed');
+    if (pack) S.packs[pack.id]--;
+    else { S.cards = S.cards.filter(x => x.id !== c.id); S.team = S.team.filter(x => x !== c.id); }
+    pendingListingCard = null; save(); closeModal(); await refreshMarket();
+    toast(pack ? 'Pack listed' : 'Card listed');
   } catch(error) { toast(tradeError(error)); }
+  finally { publishing = false; }
 }
 async function buyTradeListing(id) {
   try {
     await ensureTradeAccount();
     const {data, error} = await tradeClient.rpc('trade_buy', {p_listing:Number(id)});
     if (error) throw error;
-    const card = data.card;
-    if (!byId(card.sp) || !FINISHES[card.finish]) throw new Error('Trade returned an invalid card');
-    card.id = S.nextId++; S.cards.push(card);
+    if (!validListing(data.card)) throw new Error('Trade returned an invalid item');
+    receiveListing(data.card); save();
     const {data:balance, error:balanceError} = await tradeClient.rpc('trade_balance');
     if (balanceError) throw balanceError;
-    S.coins = Number(balance)||0; S.tradeKnownCoins = S.coins; save(); render(); await refreshMarket(); toast('Card bought');
+    S.coins = Number(balance)||0; S.tradeKnownCoins = S.coins; save(); render(); await refreshMarket(); toast('Bought');
   } catch(error) { toast(tradeError(error)); }
 }
 async function cancelTradeListing(id) {
@@ -601,7 +662,7 @@ async function cancelTradeListing(id) {
     const {data, error} = await tradeClient.rpc('trade_cancel', {p_listing:Number(id)});
     if (error) throw error;
     if (!data) throw new Error('Listing is no longer available');
-    const card = item.card; card.id = S.nextId++; S.cards.push(card); save(); render(); await refreshMarket(); toast('Listing cancelled; card returned');
+    receiveListing(item.card); save(); render(); await refreshMarket(); toast('Listing cancelled; returned to you');
   } catch(error) { toast(tradeError(error)); }
 }
 
@@ -618,6 +679,7 @@ const actions = {
   },
   marketrefresh: refreshMarket,
   marketlist: listTradeCard,
+  marketpack: listTradePack,
   publishlisting: publishTradeListing,
   sellmode() { sellMode = !sellMode; picked.clear(); render(); },
   sellpicked() {
@@ -706,11 +768,15 @@ document.addEventListener('click', e => {
   else if (d.pack) showPack(d.pack);
   else if (d.open) openPack(d.open);
   else if (d.marketcard) submitTradeListing(d.marketcard);
+  else if (d.marketpackid) submitPackListing(d.marketpackid);
   else if (d.tradebuy) buyTradeListing(d.tradebuy);
   else if (d.tradecancel) cancelTradeListing(d.tradecancel);
   else if (d.buy) {
     const p = packById(d.buy);
+    const slot = S.stock?.slot;
+    if (!stockLeft(p) || slot !== S.stock.slot) { render(); return toast('The stock has changed'); }
     if (S.coins < p.price) return;
+    S.stock.bought[p.id] = (S.stock.bought[p.id] || 0) + 1;
     S.coins -= p.price; S.packs[p.id] = (S.packs[p.id] || 0) + 1;
     save(); render(); toast(`${p.name} added to your inventory`);
   }
@@ -747,4 +813,9 @@ document.addEventListener('change', e => {
 });
 
 render();
+setInterval(() => {
+  if (tab !== 'shop') return;
+  if (S.stock?.slot !== stockSlot()) return render();
+  const el = $('#restock'); if (el) el.textContent = restockText();
+}, 1000);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('service-worker.js').catch(() => {});

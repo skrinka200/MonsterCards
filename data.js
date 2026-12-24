@@ -52,18 +52,18 @@ Object.keys(NAMES).forEach((el, e) => NAMES[el].forEach(([name, ability], r) => 
 
 // odds = chance of each rarity [common..legendary], lvl = level range
 const PACKS = [
-  {id:'basic',  name:'Meadow Pack',  cards:5,  price:100,  lvl:[1,4],   odds:[75,20,4.4,0.5,0.1], shiny:3,  damaged:14, c:['#9be08a','#3c9a4a']},
-  {id:'bronze', name:'Bronze Pack',  cards:6,  price:250,  lvl:[3,8],   odds:[45,40,12,2.5,0.5],  shiny:5,  damaged:10, c:['#e2a672','#9a5a2b']},
-  {id:'silver', name:'Silver Pack',  cards:7,  price:600,  lvl:[6,14],  odds:[15,40,36,7.5,1.5],  shiny:8,  damaged:7,  c:['#dfe7ee','#7f93a6']},
-  {id:'gold',   name:'Golden Pack',  cards:8,  price:1400, lvl:[12,22], odds:[0,10,55,30,5],      shiny:12, damaged:4,  c:['#ffe17a','#c98f00']},
-  {id:'legend', name:'Mythic Pack',  cards:10, price:3500, lvl:[20,35], odds:[0,0,30,50,20],      shiny:20, damaged:1,  c:['#d7a6ff','#5b2bb5']},
-  {id:'jumbo',   name:'Jumbo Pack',    cards:15, price:450,  lvl:[1,6],   odds:[68,25,6,0.8,0.2], shiny:3,  damaged:14, c:['#b9e6c2','#2f7d6d']},
-  {id:'crystal', name:'Crystal Pack',  cards:7,  price:900,  lvl:[8,18],  odds:[5,30,50,12,3],    shiny:30, damaged:2,  c:['#c9fbff','#2a9fb8']},
-  {id:'dragon',  name:'Dragon Hoard',  cards:8,  price:7000, lvl:[30,45], odds:[0,0,10,50,40],    shiny:25, damaged:0,  c:['#ff9a7a','#8f1d1d']},
-  {id:'inferno', name:'Inferno Pack',  cards:6,  price:400,  lvl:[4,12],  odds:[35,40,18,6,1],    shiny:6,  damaged:8,  c:['#ffae7a','#b32d16'], els:['fire','earth']},
-  {id:'tide',    name:'Frozen Tide',   cards:6,  price:400,  lvl:[4,12],  odds:[35,40,18,6,1],    shiny:6,  damaged:8,  c:['#a8dcff','#1f5fa8'], els:['water','ice']},
-  {id:'wild',    name:'Wild Pack',     cards:6,  price:400,  lvl:[4,12],  odds:[35,40,18,6,1],    shiny:6,  damaged:8,  c:['#b5e68a','#2f7a35'], els:['nature','wind']},
-  {id:'storm',   name:'Storm Steel',   cards:6,  price:400,  lvl:[4,12],  odds:[35,40,18,6,1],    shiny:6,  damaged:8,  c:['#ffe58a','#5b6772'], els:['electric','metal']},
-  {id:'venom',   name:'Venom Pack',    cards:6,  price:450,  lvl:[5,14],  odds:[30,40,21,7,2],    shiny:7,  damaged:8,  c:['#c6e86a','#5a2f7d'], els:['poison','shadow']},
-  {id:'astral',  name:'Astral Pack',   cards:6,  price:450,  lvl:[5,14],  odds:[30,40,21,7,2],    shiny:7,  damaged:8,  c:['#ffc1e8','#7a2a8c'], els:['psychic','light']}
+  {id:'basic',  name:'Meadow Pack',  cards:5,  price:100, stock:100, max:10,  lvl:[1,4],   odds:[75,20,4.4,0.5,0.1], shiny:3,  damaged:14, c:['#9be08a','#3c9a4a']},
+  {id:'bronze', name:'Bronze Pack',  cards:6,  price:250, stock:85, max:6,  lvl:[3,8],   odds:[45,40,12,2.5,0.5],  shiny:5,  damaged:10, c:['#e2a672','#9a5a2b']},
+  {id:'silver', name:'Silver Pack',  cards:7,  price:600, stock:60, max:4,  lvl:[6,14],  odds:[15,40,36,7.5,1.5],  shiny:8,  damaged:7,  c:['#dfe7ee','#7f93a6']},
+  {id:'gold',   name:'Golden Pack',  cards:8,  price:1400, stock:30, max:2, lvl:[12,22], odds:[0,10,55,30,5],      shiny:12, damaged:4,  c:['#ffe17a','#c98f00']},
+  {id:'legend', name:'Mythic Pack',  cards:10, price:3500, stock:15, max:2, lvl:[20,35], odds:[0,0,30,50,20],      shiny:20, damaged:1,  c:['#d7a6ff','#5b2bb5']},
+  {id:'jumbo',   name:'Jumbo Pack',    cards:15, price:450, stock:90, max:6,  lvl:[1,6],   odds:[68,25,6,0.8,0.2], shiny:3,  damaged:14, c:['#b9e6c2','#2f7d6d']},
+  {id:'crystal', name:'Crystal Pack',  cards:7,  price:900, stock:45, max:3,  lvl:[8,18],  odds:[5,30,50,12,3],    shiny:30, damaged:2,  c:['#c9fbff','#2a9fb8']},
+  {id:'dragon',  name:'Dragon Hoard',  cards:8,  price:7000, stock:7, max:1, lvl:[30,45], odds:[0,0,10,50,40],    shiny:25, damaged:0,  c:['#ff9a7a','#8f1d1d']},
+  {id:'inferno', name:'Inferno Pack',  cards:6,  price:400, stock:80, max:5,  lvl:[4,12],  odds:[35,40,18,6,1],    shiny:6,  damaged:8,  c:['#ffae7a','#b32d16'], els:['fire','earth']},
+  {id:'tide',    name:'Frozen Tide',   cards:6,  price:400, stock:80, max:5,  lvl:[4,12],  odds:[35,40,18,6,1],    shiny:6,  damaged:8,  c:['#a8dcff','#1f5fa8'], els:['water','ice']},
+  {id:'wild',    name:'Wild Pack',     cards:6,  price:400, stock:80, max:5,  lvl:[4,12],  odds:[35,40,18,6,1],    shiny:6,  damaged:8,  c:['#b5e68a','#2f7a35'], els:['nature','wind']},
+  {id:'storm',   name:'Storm Steel',   cards:6,  price:400, stock:80, max:5,  lvl:[4,12],  odds:[35,40,18,6,1],    shiny:6,  damaged:8,  c:['#ffe58a','#5b6772'], els:['electric','metal']},
+  {id:'venom',   name:'Venom Pack',    cards:6,  price:450, stock:70, max:4,  lvl:[5,14],  odds:[30,40,21,7,2],    shiny:7,  damaged:8,  c:['#c6e86a','#5a2f7d'], els:['poison','shadow']},
+  {id:'astral',  name:'Astral Pack',   cards:6,  price:450, stock:70, max:4,  lvl:[5,14],  odds:[30,40,21,7,2],    shiny:7,  damaged:8,  c:['#ffc1e8','#7a2a8c'], els:['psychic','light']}
 ];
