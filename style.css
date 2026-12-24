@@ -127,6 +127,13 @@ button.slot:hover{filter:brightness(1.12)}
 .odds span{display:flex;align-items:center;gap:6px;color:var(--muted)}
 .odds span i{width:8px;height:8px;border-radius:50%}
 .product .btn{margin-top:auto;width:100%;padding:10px 6px}
+/* trades */
+.listings{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:12px}
+.listing{display:grid;grid-template-columns:120px minmax(0,1fr);gap:14px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:12px;box-shadow:var(--shadow)}
+.listing-info{display:flex;flex-direction:column;gap:2px;min-width:0}
+.listing-info b{font-size:17px}
+.listing-info .seller{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.listing-info strong{font-size:18px;margin:4px 0 6px;font-variant-numeric:tabular-nums}
 /* modal */
 #modal{position:fixed;inset:0;background:#0b140eee;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);z-index:10;overflow-y:auto;display:flex;padding:18px;color:#fff}
 #modal.hidden{display:none}

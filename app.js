@@ -198,7 +198,7 @@ const screens = {
       <div class="hero"><span class="hero-ico">🪙</span><div><b>${S.coins} coins</b><small>Your trade wallet</small></div></div>
       <div class="actions"><button class="btn" data-act="marketlist">List a card</button>
         <button class="btn alt" data-act="marketrefresh">Refresh</button></div>
-      <div id="marketListings" class="shop"><p class="muted">${tradeLoading ? 'Loading trades…' : 'Press Refresh to load the marketplace.'}</p></div>`;
+      <div id="marketListings" class="listings"><p class="muted">${tradeLoading ? 'Loading trades…' : 'Press Refresh to load the marketplace.'}</p></div>`;
   },
   battle() {
     const team = S.team.map(id => S.cards.find(c => c.id === id));
@@ -414,14 +414,18 @@ async function refreshMarket() {
   tradeLoading = true; render();
   try {
     await ensureTradeAccount();
-    const {data, error} = await tradeClient.from('trade_listings').select('id,seller_id,seller_name,card,price,created_at').eq('status','listed').order('created_at',{ascending:false}).limit(80);
+    let {data, error} = await tradeClient.from('trade_listings').select('id,seller_id,seller_name,card,price,created_at').eq('status','listed').order('created_at',{ascending:false}).limit(80);
     if (error) throw error;
     const {data:{user}} = await tradeClient.auth.getUser();
     const host = $('#marketListings'); if (!host) return;
-    host.innerHTML = data.length ? data.map(item => `<div class="panel" style="display:flex;align-items:center;gap:12px;margin:0">
-      <div style="width:110px;flex:none">${cardHTML(item.card)}</div><div style="text-align:left;min-width:0"><b>${esc(byId(item.card.sp)?.name || 'Card')} · Lv ${Number(item.card.lvl)||1}</b>
-      <div class="muted">By ${esc(item.seller_name)} · 🪙${item.price}</div>
-      ${item.seller_id === user.id ? `<button class="btn alt" data-tradecancel="${item.id}">Cancel listing</button>` : `<button class="btn" data-tradebuy="${item.id}">Buy</button>`}</div></div>`).join('') : '<p class="muted">No cards listed yet.</p>';
+    data = data.filter(item => byId(item.card?.sp) && FINISHES[item.card.finish]);
+    host.innerHTML = data.length ? data.map(item => {
+      const sp = byId(item.card.sp), mine = item.seller_id === user.id;
+      return `<div class="listing">${cardHTML(item.card)}<div class="listing-info">
+        <b>${esc(sp?.name || 'Card')}</b><span class="muted">Lv ${Number(item.card.lvl) || 1}${sp ? ` · ${RARITIES[sp.rarity].name}` : ''}</span>
+        <span class="muted seller">${mine ? 'Your listing' : `By ${esc(item.seller_name)}`}</span><strong>🪙 ${Number(item.price)}</strong>
+        ${mine ? `<button class="btn alt" data-tradecancel="${item.id}">Cancel listing</button>` : `<button class="btn" data-tradebuy="${item.id}">Buy</button>`}</div></div>`;
+    }).join('') : '<p class="muted">No cards listed yet.</p>';
   } catch (error) { const host = $('#marketListings'); if (host) host.innerHTML = `<p class="muted">${esc(tradeError(error))}</p>`; }
   finally { tradeLoading = false; }
 }
