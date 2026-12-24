@@ -3,7 +3,8 @@ const KEY = 'wildlings-save-v1';
 const MAX_LEVEL = 50;
 const $ = s => document.querySelector(s);
 const rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
-const byId = id => SPECIES.find(s => s.id === id);
+const SPECIES_BY_ID = new Map(SPECIES.map(s => [s.id, s]));
+const byId = id => SPECIES_BY_ID.get(id);
 const packById = id => PACKS.find(p => p.id === id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -102,23 +103,33 @@ function tileHTML(c, extra = '') {
   const sp = byId(c.sp), E = ELEMENTS[sp.el], R = RARITIES[sp.rarity], s = stats(c);
   const finish = c.finish === 'normal' ? '' : `<span class="finish">${c.finish === 'shiny' ? '✨ ' : ''}${FINISHES[c.finish].name}</span>`;
   return `<button class="tile ${c.finish} ${extra}" data-card="${c.id}" draggable="true" style="--r:${R.color};--bg-el:${E.bg}">
-    <span class="pic"><img src="${creatureArt(sp)}" alt="">
+    <span class="pic"><img loading="lazy" decoding="async" src="${creatureArt(sp)}" alt="">
       <span class="el" title="${E.name}">${E.icon}</span><span class="lvl">Lv ${c.lvl}</span>${finish}
       ${S.team.includes(c.id) ? '<span class="inteam">Team</span>' : ''}</span>
     <span class="info"><b>${sp.name}</b><span class="rarity">${R.name}</span>
       <span class="nums"><span title="HP">❤️${s.hp}</span><span title="Defense">🛡️${s.def}</span><span title="Attack">⚔️${s.pow}</span></span></span>
   </button>`;
 }
+const PAGE_SIZE = 24, COLLECTION_SIZE = 40;
+const pages = {inv: 0, team: 0, trade: 0, col: 0};
+// Returns the items of the current page and the page buttons for them.
+function paginate(key, list, size = PAGE_SIZE) {
+  const count = Math.max(1, Math.ceil(list.length / size));
+  const at = pages[key] = Math.min(Math.max(0, pages[key]), count - 1);
+  const btn = (to, label, name) => `<button data-page="${key}" data-to="${to}" aria-label="${name}" ${to < 0 || to >= count || to === at ? 'disabled' : ''}>${label}</button>`;
+  return {items: list.slice(at * size, (at + 1) * size), pager: count < 2 ? '' :
+    `<div class="pager">${btn(0, '«', 'First page')}${btn(at - 1, '‹', 'Previous page')}<span>${at + 1} / ${count}</span>${btn(at + 1, '›', 'Next page')}${btn(count - 1, '»', 'Last page')}</div>`};
+}
 const SORTS = {manual:'My order', new:'Newest', rarity:'Rarity', element:'Element', level:'Level', power:'Power'};
 // Rarity and element sorting also split the cards into titled groups.
-function tileGroups(cards) {
+function tileGroups(cards, all) {
   const tiles = list => `<div class="tiles">${list.map(c => tileHTML(c, picked.has(c.id) ? 'picked' : '')).join('')}</div>`;
   if (sort !== 'rarity' && sort !== 'element') return tiles(cards);
   const key = c => sort === 'rarity' ? byId(c.sp).rarity : byId(c.sp).el;
   return [...new Set(cards.map(key))].map(k => {
     const list = cards.filter(c => key(c) === k);
     const label = sort === 'rarity' ? `<i style="background:${RARITIES[k].color}"></i>${RARITIES[k].name}` : `${ELEMENTS[k].icon} ${ELEMENTS[k].name}`;
-    return `<h4 class="group">${label}<span>${list.length}</span></h4>${tiles(list)}`;
+    return `<h4 class="group">${label}<span>${all.filter(c => key(c) === k).length}</span></h4>${tiles(list)}`;
   }).join('');
 }
 let toastTimer;
@@ -154,7 +165,7 @@ const screens = {
     if (filter !== 'all' && !count(filter)) filter = 'all';
     const cards = S.cards.filter(c => filter === 'all' || byId(c.sp).el === filter);
     const order = {
-      manual: (a, b) => S.cards.indexOf(a) - S.cards.indexOf(b),
+      manual: () => 0,
       new: (a, b) => b.id - a.id,
       rarity: (a, b) => byId(b.sp).rarity - byId(a.sp).rarity || power(b) - power(a),
       element: (a, b) => Object.keys(ELEMENTS).indexOf(byId(a.sp).el) - Object.keys(ELEMENTS).indexOf(byId(b.sp).el) || power(b) - power(a),
@@ -162,6 +173,7 @@ const screens = {
       power: (a, b) => power(b) - power(a)
     };
     cards.sort(order[sort]);
+    const view = paginate('inv', cards);
     const chip = (k, label, n) => `<button class="${filter === k ? 'on' : ''}" data-filter="${k}">${label} <small>${n}</small></button>`;
     const total = S.cards.filter(c => picked.has(c.id)).reduce((a, c) => a + sellPrice(c), 0);
     return `${packs.length ? `<section class="inv-packs"><h2>Packs</h2><div class="packlist">${packs.map(p => `<button class="packrow" data-pack="${p.id}">
@@ -171,7 +183,8 @@ const screens = {
         <button class="btn alt" data-act="sellmode">${sellMode ? 'Cancel' : 'Sell'}</button>` : ''}</div>
       ${S.cards.length ? `<div class="chips filters">${chip('all', 'All', S.cards.length)}
         ${Object.entries(ELEMENTS).filter(([k]) => count(k)).map(([k, e]) => chip(k, `${e.icon} ${e.name}`, count(k))).join('')}</div>
-        ${tileGroups(cards)}
+        ${tileGroups(view.items, cards)}
+        ${view.pager}
         <p class="muted" style="margin-top:12px">${sellMode ? 'Tap the cards you want to sell.' : sort === 'manual' ? 'Tap a card to see it. Drag cards to change their order.' : 'Tap a card to see it.'}</p>`
       : `<div class="panel empty"><p>You have no cards yet.</p>${packs.length ? '<p class="muted">Open a pack above to get your first ones.</p>' : '<button class="btn" data-tab="shop">Go to shop</button>'}</div>`}
       ${sellMode ? `<div class="sellbar"><b>${picked.size} selected</b><button class="btn" data-act="sellpicked" ${picked.size ? '' : 'disabled'}>Sell for 🪙${total}</button></div>` : ''}`;
@@ -224,6 +237,7 @@ const screens = {
   },
   account() {
     const best = S.cards.slice().sort((a, b) => power(b) - power(a))[0];
+    const col = paginate('col', SPECIES, COLLECTION_SIZE);
     return `<h2>Account</h2>
       <div class="panel profile"><img class="avatar" src="${creatureArt(byId(S.avatar) || SPECIES[0])}" alt="Avatar">
         <div><input type="text" id="name" maxlength="16" value="${esc(S.name)}" aria-label="Player name">
@@ -235,11 +249,11 @@ const screens = {
       <h3>Trade wallet</h3><div class="panel"><b>🪙 ${S.coins} coins available for card trades</b><div class="muted" style="margin-top:5px">Earn coins from battles and use them in the card market.</div></div>
       <h3>Collection <span class="muted">${S.seen.length}/${SPECIES.length}</span></h3>
       <div class="progress"><i style="width:${100 * S.seen.length / SPECIES.length}%"></i></div>
-      <div class="grid">${SPECIES.map(sp => {
+      <div class="grid">${col.items.map(sp => {
         const got = S.seen.includes(sp.id);
         return `<button class="slot ${got ? '' : 'locked'}" data-avatar="${sp.id}" title="${got ? sp.name : '???'}" style="--r:${RARITIES[sp.rarity].color}">
           <img loading="lazy" src="${creatureArt(sp)}" alt="${got ? sp.name : 'Unknown'}"><span class="rar"></span></button>`;
-      }).join('')}</div>`;
+      }).join('')}</div>${col.pager}`;
   }
 };
 
@@ -329,8 +343,9 @@ const ARENAS = [
 ];
 function teamPicker() {
   const list = S.cards.slice().sort((a, b) => power(b) - power(a));
+  const view = paginate('team', list);
   openModal(`<h2>Choose team (${S.team.length}/3)</h2>
-    ${list.length ? `<div class="tiles">${list.map(c => tileHTML(c, S.team.includes(c.id) ? 'picked' : '')).join('')}</div>`
+    ${list.length ? `<div class="tiles">${view.items.map(c => tileHTML(c, S.team.includes(c.id) ? 'picked' : '')).join('')}</div>${view.pager}`
       : '<p>You have no cards yet. Open a pack first.</p>'}
     <button class="btn" data-act="close">Done</button>`);
   document.querySelectorAll('#modal [data-card]').forEach(el => { el.dataset.team = el.dataset.card; delete el.dataset.card; });
@@ -434,8 +449,13 @@ async function listTradeCard() {
   if (!S.cards.length) return toast('You have no cards to trade');
   try { await ensureTradeAccount(); }
   catch (error) { return toast(tradeError(error)); }
+  pages.trade = 0;
+  tradePicker();
+}
+function tradePicker() {
+  const view = paginate('trade', S.cards.slice().sort((a, b) => b.id - a.id));
   openModal(`<h2>Choose a card to list</h2><p class="muted">The card is removed from your local collection until it is bought or you cancel the listing.</p>
-    <div class="tiles">${S.cards.map(c => tileHTML(c)).join('')}</div><button class="btn alt" data-act="close">Cancel</button>`);
+    <div class="tiles">${view.items.map(c => tileHTML(c)).join('')}</div>${view.pager}<button class="btn alt" data-act="close">Cancel</button>`);
   document.querySelectorAll('#modal [data-card]').forEach(el => { el.dataset.marketcard = el.dataset.card; delete el.dataset.card; });
 }
 async function submitTradeListing(id) {
@@ -506,7 +526,7 @@ const actions = {
     if (!confirm(`Sell ${picked.size} cards?`)) return;
     sell([...picked]); picked.clear(); sellMode = false; render();
   },
-  pickteam: teamPicker,
+  pickteam() { pages.team = 0; teamPicker(); },
   best() {
     S.team = S.cards.slice().sort((a, b) => power(b) - power(a)).slice(0, 3).map(c => c.id);
     save(); render();
@@ -569,7 +589,18 @@ document.addEventListener('click', e => {
   if (d.tab) { tab = d.tab; sellMode = false; picked.clear(); render(); $('#view').scrollTop = 0; if (tab === 'market') refreshMarket(); else if (tab === 'account') syncTradeWallet(); }
   else if (el.id === 'settingsBtn') settings();
   else if (d.price) setListingPrice(d.price);
-  else if (d.filter) { filter = d.filter; render(); }
+  else if (d.page) {
+    const key = d.page;
+    pages[key] = Number(d.to);
+    if (key === 'team') { teamPicker(); $('#modal').scrollTop = 0; }
+    else if (key === 'trade') { tradePicker(); $('#modal').scrollTop = 0; }
+    else {
+      render();
+      const list = $(key === 'col' ? '#view .grid' : '#view .filters');
+      list?.scrollIntoView({block: 'start'});
+    }
+  }
+  else if (d.filter) { filter = d.filter; pages.inv = 0; render(); }
   else if (d.pack) showPack(d.pack);
   else if (d.open) openPack(d.open);
   else if (d.marketcard) submitTradeListing(d.marketcard);
@@ -603,7 +634,7 @@ document.addEventListener('click', e => {
   else if (d.act) actions[d.act](el);
 });
 document.addEventListener('change', e => {
-  if (e.target.id === 'sort') { sort = e.target.value; render(); }
+  if (e.target.id === 'sort') { sort = e.target.value; pages.inv = 0; render(); }
   if (e.target.id === 'name') { S.name = e.target.value.trim() || 'Trainer'; save(); }
 });
 
