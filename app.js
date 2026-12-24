@@ -242,7 +242,7 @@ const screens = {
   },
   account() {
     const best = S.cards.slice().sort((a, b) => power(b) - power(a))[0];
-    const col = paginate('col', SPECIES, COLLECTION_SIZE);
+    const col = paginate('col', SPECIES.slice().sort((a, b) => a.rarity - b.rarity), COLLECTION_SIZE);
     return `<h2>Account</h2>
       <div class="panel profile"><img class="avatar" src="${creatureArt(byId(S.avatar) || SPECIES[0])}" alt="Avatar">
         <div><input type="text" id="name" maxlength="16" value="${esc(S.name)}" aria-label="Player name">
