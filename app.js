@@ -145,7 +145,7 @@ function tileHTML(c, extra = '') {
   </button>`;
 }
 const PAGE_SIZE = 24, COLLECTION_SIZE = 40;
-const pages = {inv: 0, team: 0, trade: 0, col: 0, merge: 0};
+const pages = {inv: 0, team: 0, trade: 0, col: 0, merge: 0, bundle: 0};
 // Returns the items of the current page and the page buttons for them.
 function paginate(key, list, size = PAGE_SIZE) {
   const count = Math.max(1, Math.ceil(list.length / size));
@@ -248,6 +248,7 @@ const screens = {
       <div class="hero"><span class="hero-ico">🪙</span><div><b>${S.coins} coins</b><small>Your trade wallet</small></div></div>
       <div class="actions"><button class="btn" data-act="marketlist">List a card</button>
         <button class="btn" data-act="marketpack">Sell a pack</button>
+        <button class="btn" data-act="marketbundle">Sell card set</button>
         <button class="btn alt" data-act="marketrefresh">Refresh</button></div>
       <div id="marketListings" class="listings"><p class="muted">${tradeLoading ? 'Loading trades…' : 'Press Refresh to load the marketplace.'}</p></div>`;
   },
@@ -566,7 +567,18 @@ async function refreshMarket() {
     const {data:{user}} = await tradeClient.auth.getUser();
     const host = $('#marketListings'); if (!host) return;
     data = data.filter(item => validListing(item.card));
+    peekable = {};
     host.innerHTML = data.length ? data.map(item => {
+      const set = listedBundle(item.card);
+      if (set) {
+        const mine = item.seller_id === user.id;
+        peekable[item.id] = set;
+        return `<div class="listing bundle"><div class="listing-info"><b>Card set · ${set.length} cards</b>
+          <span class="muted seller">${mine ? 'Your listing' : `By ${esc(item.seller_name)}`}</span></div>
+          <div class="tiles">${set.map((c, i) => staticTile(c, `data-peek="${item.id}:${i}"`)).join('')}</div>
+          <div class="listing-info"><strong>🪙 ${Number(item.price)}</strong>
+          ${mine ? `<button class="btn alt" data-tradecancel="${item.id}">Cancel listing</button>` : `<button class="btn" data-tradebuy="${item.id}">Buy all ${set.length}</button>`}</div></div>`;
+      }
       const p = listedPack(item.card), sp = byId(item.card.sp), mine = item.seller_id === user.id;
       return `<div class="listing">${p ? `<img class="listing-pack" src="${packArt(p)}" alt="">` : cardHTML(item.card)}<div class="listing-info">
         <b>${esc(p ? p.name : sp.name)}</b><span class="muted">${p ? `Pack · ${p.cards} cards` : `Lv ${Number(item.card.lvl) || 1} · ${RARITIES[sp.rarity].name}`}</span>
@@ -579,11 +591,53 @@ async function refreshMarket() {
 // A listed pack is stored in the card column, so the database needs no change.
 const packListing = id => ({sp:'pack', finish:'pack', lvl:1, pack:id});
 const listedPack = item => item?.sp === 'pack' ? packById(item.pack) : undefined;
-const validListing = item => !!(listedPack(item) || (byId(item?.sp) && FINISHES[item.finish]));
+const validCard = c => !!(byId(c?.sp) && FINISHES[c.finish]);
+// A card set: several cards sold together for one price.
+const BUNDLE_MAX = 10;
+const listedBundle = item => item?.sp === 'bundle' && Array.isArray(item.cards) && item.cards.length >= 2 && item.cards.length <= BUNDLE_MAX && item.cards.every(validCard) ? item.cards : undefined;
+const validListing = item => !!(listedPack(item) || listedBundle(item) || validCard(item));
 function receiveListing(item) {
   const p = listedPack(item);
   if (p) S.packs[p.id] = (S.packs[p.id] || 0) + 1;
-  else { item.id = S.nextId++; S.cards.push(item); }
+  else for (const card of listedBundle(item) || [item]) {
+    card.id = S.nextId++; S.cards.push(card);
+    if (!S.seen.includes(card.sp)) S.seen.push(card.sp);
+  }
+}
+const bundle = new Set();
+let peekable = {};
+const staticTile = (c, attrs) => tileHTML({...c, id: -1}).replace('data-card="-1" draggable="true"', attrs);
+async function listTradeBundle() {
+  if (S.cards.length < 2) return toast('You need at least 2 cards');
+  try { await ensureTradeAccount(); }
+  catch (error) { return toast(tradeError(error)); }
+  bundle.clear(); pages.bundle = 0;
+  bundlePicker();
+}
+function bundlePicker() {
+  const view = paginate('bundle', S.cards.slice().sort((a, b) => b.id - a.id));
+  openModal(`<h2>Choose cards for the set</h2><p class="muted">Pick 2 to ${BUNDLE_MAX} cards. They are sold together for one price.</p>
+    <div class="tiles">${view.items.map(c => tileHTML(c, bundle.has(c.id) ? 'picked' : '').replace('data-card=', 'data-bundlecard=').replace(' draggable="true"', '')).join('')}</div>${view.pager}
+    <div class="row center"><button class="btn" data-act="bundlenext" ${bundle.size >= 2 ? '' : 'disabled'}>Set price · ${bundle.size} cards</button><button class="btn alt" data-act="close">Cancel</button></div>`);
+}
+function toggleBundle(id) {
+  if (bundle.has(id)) bundle.delete(id);
+  else if (bundle.size < BUNDLE_MAX) bundle.add(id);
+  else return toast(`A set can have at most ${BUNDLE_MAX} cards`);
+  const top = $('#modal').scrollTop;
+  bundlePicker(); $('#modal').scrollTop = top;
+}
+function submitBundleListing() {
+  const cards = S.cards.filter(c => bundle.has(c.id));
+  if (cards.length < 2) return;
+  pendingListingCard = {sp:'bundle', finish:'bundle', lvl:1, cards};
+  const suggested = Math.max(10, cards.reduce((sum, c) => sum + sellPrice(c), 0) * 3);
+  openModal(`<div class="trade-head"><button class="trade-back" data-act="close" aria-label="Back">←</button><div><h2>Set your price</h2><p class="muted">One price for all ${cards.length} cards</p></div></div>
+    <div class="tiles">${cards.map(c => staticTile(c, '')).join('')}</div>
+    <label class="trade-field">Price in coins<input id="listingPrice" type="number" min="1" max="1000000" step="1" inputmode="numeric" value="${suggested}" required></label>
+    <div class="trade-quick"><span>Quick prices</span><div class="row"><button class="chip-btn" data-price="${suggested}">Suggested · ${suggested}</button><button class="chip-btn" data-price="500">500</button><button class="chip-btn" data-price="1000">1,000</button><button class="chip-btn" data-price="5000">5,000</button></div></div>
+    <p class="trade-hint">Your cards stay in the marketplace until someone buys the set or you cancel the listing.</p>
+    <button class="btn trade-primary" data-act="publishlisting">List ${cards.length} cards</button>`, true);
 }
 async function listTradePack() {
   if (!PACKS.some(p => S.packs[p.id] > 0)) return toast('You have no packs to sell');
@@ -635,8 +689,9 @@ let publishing = false;
 async function publishTradeListing() {
   if (publishing) return;
   const c = pendingListingCard;
-  const pack = listedPack(c);
-  if (!c || !(pack ? S.packs[pack.id] > 0 : S.cards.some(x => x.id === c.id))) return;
+  const pack = listedPack(c), set = listedBundle(c);
+  const owned = card => S.cards.some(x => x.id === card.id);
+  if (!c || !(pack ? S.packs[pack.id] > 0 : (set || [c]).every(owned))) return;
   const price = Number($('#listingPrice')?.value);
   if (!Number.isInteger(price) || price < 1 || price > 1000000) return toast('Enter a whole number from 1 to 1000000');
   publishing = true;
@@ -645,9 +700,12 @@ async function publishTradeListing() {
     const {error} = await tradeClient.rpc('trade_list', {p_card:c, p_price:price, p_name:S.name});
     if (error) throw error;
     if (pack) S.packs[pack.id]--;
-    else { S.cards = S.cards.filter(x => x.id !== c.id); S.team = S.team.filter(x => x !== c.id); }
+    else {
+      const sold = new Set((set || [c]).map(x => x.id));
+      S.cards = S.cards.filter(x => !sold.has(x.id)); S.team = S.team.filter(x => !sold.has(x));
+    }
     pendingListingCard = null; save(); closeModal(); await refreshMarket();
-    toast(pack ? 'Pack listed' : 'Card listed');
+    toast(pack ? 'Pack listed' : set ? 'Card set listed' : 'Card listed');
   } catch(error) { toast(tradeError(error)); }
   finally { publishing = false; }
 }
@@ -688,6 +746,8 @@ const actions = {
   marketrefresh: refreshMarket,
   marketlist: listTradeCard,
   marketpack: listTradePack,
+  marketbundle: listTradeBundle,
+  bundlenext: submitBundleListing,
   publishlisting: publishTradeListing,
   sellmode() { sellMode = !sellMode; picked.clear(); render(); },
   sellpicked() {
@@ -766,6 +826,7 @@ document.addEventListener('click', e => {
     if (key === 'team') { teamPicker(); $('#modal').scrollTop = 0; }
     else if (key === 'merge') { mergeList(); $('#modal').scrollTop = 0; }
     else if (key === 'trade') { tradePicker(); $('#modal').scrollTop = 0; }
+    else if (key === 'bundle') { bundlePicker(); $('#modal').scrollTop = 0; }
     else {
       render();
       const list = $(key === 'col' ? '#view .grid' : '#view .filters');
@@ -777,6 +838,12 @@ document.addEventListener('click', e => {
   else if (d.open) openPack(d.open);
   else if (d.marketcard) submitTradeListing(d.marketcard);
   else if (d.marketpackid) submitPackListing(d.marketpackid);
+  else if (d.bundlecard) toggleBundle(Number(d.bundlecard));
+  else if (d.peek) {
+    const [listing, i] = d.peek.split(':');
+    const card = peekable[listing]?.[i];
+    if (card) openModal(`<div class="big">${cardHTML(card)}</div><button class="btn alt" data-act="close">Close</button>`);
+  }
   else if (d.tradebuy) buyTradeListing(d.tradebuy);
   else if (d.tradecancel) cancelTradeListing(d.tradecancel);
   else if (d.buy) {
