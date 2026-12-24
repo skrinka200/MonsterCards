@@ -351,10 +351,58 @@ function summary(packId) {
 }
 
 /* ---------- card detail ---------- */
+/* ---------- 3D card ---------- */
+// The back of every card: an original pattern with a paw in the middle.
+const CARD_BACK = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 250 350">
+  <defs>
+    <radialGradient id="g" cx="50%" cy="50%" r="70%"><stop offset="0" stop-color="#3fae5f"/><stop offset="1" stop-color="#0f3a26"/></radialGradient>
+    <pattern id="p" width="28" height="28" patternUnits="userSpaceOnUse">
+      <path d="M14 2 26 14 14 26 2 14Z" fill="none" stroke="#fff" stroke-opacity=".13" stroke-width="1.5"/>
+      <circle cx="14" cy="14" r="2" fill="#ffe27a" fill-opacity=".35"/></pattern>
+  </defs>
+  <rect width="250" height="350" fill="url(#g)"/><rect width="250" height="350" fill="url(#p)"/>
+  <rect x="9" y="9" width="232" height="332" rx="12" fill="none" stroke="#f2c14e" stroke-width="5"/>
+  <rect x="19" y="19" width="212" height="312" rx="8" fill="none" stroke="#f2c14e" stroke-width="1.5"/>
+  <circle cx="125" cy="165" r="68" fill="#14482f" stroke="#f2c14e" stroke-width="5"/>
+  <circle cx="125" cy="165" r="57" fill="none" stroke="#f2c14e" stroke-width="1.5" stroke-dasharray="3 6"/>
+  <g fill="#ffe27a"><ellipse cx="125" cy="188" rx="27" ry="21"/><ellipse cx="90" cy="163" rx="10" ry="14" transform="rotate(-25 90 163)"/>
+    <ellipse cx="110" cy="138" rx="11" ry="16" transform="rotate(-8 110 138)"/><ellipse cx="140" cy="138" rx="11" ry="16" transform="rotate(8 140 138)"/>
+    <ellipse cx="160" cy="163" rx="10" ry="14" transform="rotate(25 160 163)"/></g>
+  <text x="125" y="282" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="900" font-size="28" letter-spacing="3" fill="#ffe27a">WILDLINGS</text>
+</svg>`);
+const card3dHTML = c => `<div class="big card3d ${c.finish}"><div class="card3d-inner" style="transform:rotateX(6deg) rotateY(-18deg)">
+  <div class="face front">${cardHTML(c)}</div>
+  <div class="edge" style="transform:translateZ(-1.5px)"></div><div class="edge"></div><div class="edge" style="transform:translateZ(1.5px)"></div>
+  <div class="face back"><img src="${CARD_BACK}" alt="Card back" draggable="false"></div></div></div>`;
+let turn = null;
+const setTurn = (inner, x, y) => { inner.dataset.x = x; inner.dataset.y = y; inner.style.transform = `rotateX(${x}deg) rotateY(${y}deg)`; };
+document.addEventListener('pointerdown', e => {
+  const box = e.target.closest('.card3d'); if (!box) return;
+  const inner = box.firstElementChild;
+  turn = {inner, px: e.clientX, py: e.clientY, x: Number(inner.dataset.x ?? 6), y: Number(inner.dataset.y ?? -18), moved: false};
+  inner.classList.add('dragging');
+  box.setPointerCapture(e.pointerId);
+});
+document.addEventListener('pointermove', e => {
+  if (!turn) return;
+  const dx = e.clientX - turn.px, dy = e.clientY - turn.py;
+  if (Math.abs(dx) + Math.abs(dy) > 8) turn.moved = true;
+  if (turn.moved) setTurn(turn.inner, Math.max(-35, Math.min(35, turn.x - dy * 0.3)), turn.y + dx * 0.7);
+});
+function endTurn(e) {
+  if (!turn) return;
+  turn.inner.classList.remove('dragging');
+  if (!turn.moved && e.type === 'pointerup') setTurn(turn.inner, 6, Math.round(turn.y / 180) * 180 + 180 - 18);
+  turn = null;
+}
+document.addEventListener('pointerup', endTurn);
+document.addEventListener('pointercancel', endTurn);
+
 function showCard(id) {
   const c = S.cards.find(x => x.id === id);
   if (!c) return;
-  openModal(`<div class="big">${cardHTML(c)}</div>
+  openModal(`${card3dHTML(c)}
+    <small class="muted">Drag to turn the card · tap to flip it</small>
     <div>${c.lvl >= MAX_LEVEL ? 'Max level' : `XP ${c.xp} / ${xpNeed(c.lvl)}`}</div>
     ${mergeButton(c)}
     <div class="row center"><button class="btn danger" data-sell="${c.id}">Sell 🪙${sellPrice(c)}</button>
