@@ -603,6 +603,11 @@ const ARENAS = [
   {name:'🐉 Ancient Dragon',  lvl:[45,50], odds:[0,0,0,15,85], size:1, coins:1250, xp:600, boss:true},
   {name:'🌋 Worldbreaker',    lvl:[48,50], odds:[0,0,0,5,95], size:1, coins:1800, xp:800, boss:true}
 ];
+function arenaEnemyLevels(arena, team) {
+  if (!arena.boss) return arena.lvl;
+  const top = Math.min(MAX_LEVEL, Math.max(arena.lvl[1], ...team.map(c => Number(c.lvl) || 1)));
+  return [Math.max(1, top - (arena.lvl[1] - arena.lvl[0])), top];
+}
 function teamPicker() {
   const list = S.cards.slice().sort((a, b) => power(b) - power(a));
   const view = paginate('team', list);
@@ -624,12 +629,13 @@ function fight(i) {
   const A = ARENAS[i], run = ++battleRun;
   const mine = S.team.map(id => S.cards.find(c => c.id === id)).filter(Boolean);
   if (!mine.length) return;
+  const enemyLevels = arenaEnemyLevels(A, mine);
   const make = c => ({c, sp: byId(c.sp), max: stats(c).hp, hp: stats(c).hp, energy: 1});
   const me = mine.map(make);
   const foe = Array.from({length: A.size}, (_, index) => {
     const boss = A.boss && index === A.size - 1;
     const sp = randomSpecies(boss ? RARITIES.length - 1 : pickRarity(A.odds));
-    return make({sp:sp.id, lvl:boss ? A.lvl[1] : rnd(...A.lvl), finish:boss ? 'shiny' : 'normal'});
+    return make({sp:sp.id, lvl:boss ? enemyLevels[1] : rnd(...enemyLevels), finish:boss ? 'shiny' : 'normal'});
   });
   openModal(`<h2>${A.name}</h2><div class="arena"><div id="me"></div><b>VS</b><div id="foe"></div></div>
     <div class="intent" id="intent"></div><div class="log" id="log">Choose your move.</div>
