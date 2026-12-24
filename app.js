@@ -338,9 +338,8 @@ function fight(i) {
   });
   openModal(`<h2>${A.name}</h2><div class="arena"><div id="me"></div><b>VS</b><div id="foe"></div></div>
     <div class="log" id="log">Get ready!</div><div class="row center" id="bbtn">
-    <button class="btn alt" data-act="skip">Skip</button><button class="btn alt" data-act="close">Run away</button></div>`);
-  let myTurn = Math.random() < 0.5, fast = false;
-  $('#bbtn [data-act=skip]').onclick = () => { fast = true; clearTimeout(timer); step(); };
+    <button class="btn alt" data-act="close">Run away</button></div>`);
+  let myTurn = Math.random() < 0.5;
   const draw = (side, f, left) => {
     $('#' + side).innerHTML = `${cardHTML(f.c)}<div class="hpbar"><i style="width:${100 * f.hp / f.max}%"></i></div>
       <small>HP ${f.hp}/${f.max} · ${left} left</small>`;
@@ -365,7 +364,7 @@ function fight(i) {
       else if (++a < me.length) draw('me', me[a], me.length - a);
     }
     myTurn = !myTurn;
-    if (fast) step(); else timer = setTimeout(step, 750);
+    timer = setTimeout(step, 750);
   }
   function finish() {
     const won = b >= foe.length;
@@ -479,7 +478,6 @@ const actions = {
   close: closeModal,
   next: el => revealNext(el.dataset.id),
   summary: el => summary(el.dataset.id),
-  skip: () => {},
   gift() {
     const today = new Date().toDateString();
     if (S.lastGift === today) return;
