@@ -11,12 +11,12 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>'
 /* ---------- save ---------- */
 function freshSave() {
   return {name:'Trainer', avatar:'nature0', coins:300, packs:{basic:2}, cards:[], seen:[], team:[],
-    nextId:1, lastGift:'', theme:'light', tradeKnownCoins:null, stats:{opened:0, wins:0, losses:0}};
+    nextId:1, lastGift:'', theme:'light', tradeKnownCoins:null, duelCode:'', stats:{opened:0, wins:0, losses:0, pvpWins:0, pvpLosses:0}};
 }
 function cleanSave(raw) {
   const d = freshSave();
   const s = Object.assign(d, raw);
-  s.stats = Object.assign({opened:0, wins:0, losses:0}, s.stats);
+  s.stats = Object.assign({opened:0, wins:0, losses:0, pvpWins:0, pvpLosses:0}, s.stats);
   s.cards = (Array.isArray(s.cards) ? s.cards : []).filter(c => byId(c.sp) && FINISHES[c.finish]);
   s.coins = Math.max(0, Number(s.coins) || 0);
   s.tradeKnownCoins = s.tradeKnownCoins == null || !Number.isFinite(Number(s.tradeKnownCoins)) ? null : Math.max(0, Number(s.tradeKnownCoins));
@@ -223,6 +223,7 @@ const screens = {
           : '<button class="empty-card" data-act="pickteam" aria-label="Choose card">+</button>').join('')}</div>
         <button class="btn alt wide" data-act="pickteam">Choose team</button>
         <p class="muted">Winners earn coins, and your cards earn XP and level up.</p></div>
+      ${typeof duelPanel === 'function' ? duelPanel() : ''}
       <h3>Battle routes <span class="muted">${ARENAS.length}</span></h3>
       <div class="arena-list">${ARENAS.map((a, i) => {
         const gap = a.name.indexOf(' ');
@@ -244,7 +245,7 @@ const screens = {
         <div class="muted">Tap a discovered creature in the collection to make it your avatar.</div></div></div>
       <div class="statgrid">
         <div><b>${S.stats.opened}</b>Packs opened</div><div><b>${S.cards.length}</b>Cards owned</div>
-        <div><b>${S.stats.wins}</b>Battles won</div><div><b>${S.stats.losses}</b>Battles lost</div>
+        <div><b>${S.stats.pvpWins}–${S.stats.pvpLosses}</b>Friend duels (won–lost)</div><div><b>${S.stats.wins}</b>Battles won</div><div><b>${S.stats.losses}</b>Battles lost</div>
         <div><b>${S.seen.length}/${SPECIES.length}</b>Discovered</div><div><b>${best ? byId(best.sp).name : '—'}</b>Strongest card</div></div>
       <h3>Trade wallet</h3><div class="panel"><b>🪙 ${S.coins} coins available for card trades</b><div class="muted" style="margin-top:5px">Earn coins from battles and use them in the card market.</div></div>
       <h3>Collection <span class="muted">${S.seen.length}/${SPECIES.length}</span></h3>
@@ -523,8 +524,9 @@ const actions = {
   publishlisting: publishTradeListing,
   sellmode() { sellMode = !sellMode; picked.clear(); render(); },
   sellpicked() {
-    if (!confirm(`Sell ${picked.size} cards?`)) return;
+    const before = S.coins, count = picked.size;
     sell([...picked]); picked.clear(); sellMode = false; render();
+    toast(`Sold ${count} for 🪙${S.coins - before}`);
   },
   pickteam() { pages.team = 0; teamPicker(); },
   best() {
@@ -624,7 +626,10 @@ document.addEventListener('click', e => {
     else return toast('The team is full. Tap a selected card to remove it.');
     save(); teamPicker();
   }
-  else if (d.sell) { if (confirm('Sell this card?')) { sell([Number(d.sell)]); closeModal(); } }
+  else if (d.sell) {
+    const card = S.cards.find(c => c.id === Number(d.sell));
+    if (card) { const price = sellPrice(card); sell([card.id]); closeModal(); toast(`Sold for 🪙${price}`); }
+  }
   else if (d.fight) fight(Number(d.fight));
   else if (d.avatar) {
     if (!S.seen.includes(d.avatar)) return toast('Not discovered yet');

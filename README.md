@@ -15,3 +15,6 @@ The collection has 360 species across twelve elements. The Battle screen has 13 
 4. Publish/redeploy the site, then open Trades. Each browser gets an anonymous trade account. The first connection seeds its trade wallet from that browser's current coin balance.
 
 Trade coins are a separate server-side balance after first connection. Listings escrow the card in the trade database; cancelling returns it. The game save remains local to each browser, so players should keep a backup. Anonymous trade accounts are tied to the browser and cannot be recovered if browser storage is cleared.
+
+## Friend duels
+Run `supabase-duels.sql` once in the Supabase SQL Editor. In the game open Battle, choose a team, then one player creates a room and the other types its code. Duels give no coins or XP. Teams are sent by each player's device, so this is meant for playing with friends.
