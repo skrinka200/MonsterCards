@@ -132,6 +132,14 @@ button.slot:hover{filter:brightness(1.12)}
 .pager button:disabled{opacity:.35;cursor:default}
 .pager span{min-width:74px;text-align:center;font-weight:800;font-variant-numeric:tabular-nums}
 #modal .pager span{color:#fff}
+/* merging */
+.stars{font-style:normal;color:#d99100;letter-spacing:1px}
+.count{display:inline-block;min-width:20px;padding:0 5px;border-radius:99px;background:var(--green);color:#fff;font-size:12px;text-align:center}
+.mergelist{display:flex;flex-direction:column;gap:8px;width:100%;max-width:460px}
+.mergerow{display:flex;align-items:center;gap:12px;background:var(--panel);color:var(--text);border-radius:16px;padding:10px;text-align:left}
+.mergerow img{width:72px;height:58px;border-radius:10px;object-fit:cover;flex:none}
+.mergerow>div{display:flex;flex-direction:column;margin-right:auto;min-width:0}
+.mergerow small{font-size:12px}
 /* friend duels */
 .duel{display:flex;flex-direction:column;gap:10px}
 .joinrow{display:flex;gap:8px}

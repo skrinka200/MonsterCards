@@ -50,7 +50,7 @@ function duelError(error) {
   return msg;
 }
 const duelTeam = () => S.team.map(id => S.cards.find(c => c.id === id)).filter(Boolean)
-  .map(c => ({sp: c.sp, lvl: c.lvl, finish: c.finish}));
+  .map(c => ({sp: c.sp, lvl: c.lvl, finish: c.finish, stars: starsOf(c)}));
 const validTeam = team => Array.isArray(team) && team.length > 0 && team.length <= 3 &&
   team.every(c => byId(c.sp) && FINISHES[c.finish] && c.lvl >= 1 && c.lvl <= MAX_LEVEL);
 

@@ -1,6 +1,9 @@
 'use strict';
 const KEY = 'wildlings-save-v1';
 const MAX_LEVEL = 50;
+const MAX_STARS = 3, MERGE_COUNT = 3, STAR_BONUS = 0.2;
+const starsOf = c => Math.min(MAX_STARS, Math.max(0, Math.floor(Number(c.stars) || 0)));
+const starText = c => '★'.repeat(starsOf(c));
 const $ = s => document.querySelector(s);
 const rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
 const SPECIES_BY_ID = new Map(SPECIES.map(s => [s.id, s]));
@@ -63,12 +66,12 @@ function save() {
 
 /* ---------- card maths ---------- */
 function stats(c) {
-  const sp = byId(c.sp), R = RARITIES[sp.rarity], m = (1 + 0.05 * (c.lvl - 1)) * FINISHES[c.finish].mult;
+  const sp = byId(c.sp), R = RARITIES[sp.rarity], m = (1 + 0.05 * (c.lvl - 1)) * FINISHES[c.finish].mult * (1 + STAR_BONUS * starsOf(c));
   const tilt = ((sp.seed * 7) % 5 - 2) * 0.06; // some species are tankier, some hit harder
   return {hp: Math.round(R.hp * (1 + tilt) * m), def: Math.round(R.def * (1 + tilt) * m), pow: Math.round(R.pow * (1 - tilt) * m)};
 }
 const power = c => { const s = stats(c); return s.hp + s.def * 2 + s.pow * 3; };
-const sellPrice = c => Math.round(RARITIES[byId(c.sp).rarity].sell * FINISHES[c.finish].sell);
+const sellPrice = c => Math.round(Number(c.worth) > 0 ? Number(c.worth) : RARITIES[byId(c.sp).rarity].sell * FINISHES[c.finish].sell);
 const xpNeed = lvl => lvl * 20;
 
 function pickRarity(odds) {
@@ -92,7 +95,7 @@ function randomSpecies(rarity, els) {
 function cardHTML(c) {
   const sp = byId(c.sp), E = ELEMENTS[sp.el], R = RARITIES[sp.rarity], s = stats(c);
   return `<div class="cardbox"><div class="card ${c.finish}" style="--c1:${E.c1};--c2:${E.c2};--r:${R.color}">
-    <div class="top"><span>${sp.name}</span><span>Lv ${c.lvl}</span></div>
+    <div class="top"><span>${sp.name}${starsOf(c) ? ` <i class="stars">${starText(c)}</i>` : ''}</span><span>Lv ${c.lvl}</span></div>
     <img class="art" src="${creatureArt(sp)}" alt="${sp.name}">
     <div class="meta"><span>${E.icon} ${E.name}</span><span style="color:${R.color}">★ ${R.name}</span></div>
     <div class="stats"><div>❤️ HP ${s.hp}</div><div>🛡️ DEF ${s.def}</div></div>
@@ -106,12 +109,12 @@ function tileHTML(c, extra = '') {
     <span class="pic"><img loading="lazy" decoding="async" src="${creatureArt(sp)}" alt="">
       <span class="el" title="${E.name}">${E.icon}</span><span class="lvl">Lv ${c.lvl}</span>${finish}
       ${S.team.includes(c.id) ? '<span class="inteam">Team</span>' : ''}</span>
-    <span class="info"><b>${sp.name}</b><span class="rarity">${R.name}</span>
+    <span class="info"><b>${sp.name}</b><span class="rarity">${R.name}${starsOf(c) ? ` <i class="stars">${starText(c)}</i>` : ''}</span>
       <span class="nums"><span title="HP">❤️${s.hp}</span><span title="Defense">🛡️${s.def}</span><span title="Attack">⚔️${s.pow}</span></span></span>
   </button>`;
 }
 const PAGE_SIZE = 24, COLLECTION_SIZE = 40;
-const pages = {inv: 0, team: 0, trade: 0, col: 0};
+const pages = {inv: 0, team: 0, trade: 0, col: 0, merge: 0};
 // Returns the items of the current page and the page buttons for them.
 function paginate(key, list, size = PAGE_SIZE) {
   const count = Math.max(1, Math.ceil(list.length / size));
@@ -180,6 +183,7 @@ const screens = {
         <img src="${packArt(p)}" alt=""><span><b>${p.name}</b><span class="muted">${p.cards} cards · you have ${S.packs[p.id]}</span></span><span class="go">Open</span></button>`).join('')}</div></section>` : ''}
       <div class="inv-head"><h2>Cards <span class="muted">${S.cards.length}</span></h2>
         ${S.cards.length ? `<label>Sort <select id="sort">${Object.entries(SORTS).map(([k, n]) => `<option value="${k}" ${k === sort ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+        <button class="btn alt" data-act="mergelist">Merge${mergeGroups().length ? ` <span class="count">${mergeGroups().length}</span>` : ''}</button>
         <button class="btn alt" data-act="sellmode">${sellMode ? 'Cancel' : 'Sell'}</button>` : ''}</div>
       ${S.cards.length ? `<div class="chips filters">${chip('all', 'All', S.cards.length)}
         ${Object.entries(ELEMENTS).filter(([k]) => count(k)).map(([k, e]) => chip(k, `${e.icon} ${e.name}`, count(k))).join('')}</div>
@@ -315,6 +319,7 @@ function showCard(id) {
   if (!c) return;
   openModal(`<div class="big">${cardHTML(c)}</div>
     <div>${c.lvl >= MAX_LEVEL ? 'Max level' : `XP ${c.xp} / ${xpNeed(c.lvl)}`}</div>
+    ${mergeButton(c)}
     <div class="row center"><button class="btn danger" data-sell="${c.id}">Sell 🪙${sellPrice(c)}</button>
     <button class="btn alt" data-act="close">Close</button></div>`);
 }
@@ -324,6 +329,98 @@ function sell(ids) {
   S.cards = S.cards.filter(c => !ids.includes(c.id));
   S.team = S.team.filter(i => !ids.includes(i));
   save();
+}
+
+/* ---------- merging duplicates ---------- */
+const FINISH_RANK = ['damaged', 'normal', 'matte', 'shiny'];
+const mergeKey = c => `${c.sp}|${starsOf(c)}`;
+// Groups of copies that can be merged right now: same creature with the same number of stars.
+function mergeGroups() {
+  const groups = new Map();
+  S.cards.forEach(c => {
+    if (starsOf(c) >= MAX_STARS) return;
+    const key = mergeKey(c);
+    groups.has(key) ? groups.get(key).push(c) : groups.set(key, [c]);
+  });
+  return [...groups.values()].filter(list => list.length >= MERGE_COUNT)
+    .sort((a, b) => byId(b[0].sp).rarity - byId(a[0].sp).rarity || starsOf(b[0]) - starsOf(a[0]) || byId(a[0].sp).name.localeCompare(byId(b[0].sp).name));
+}
+// The strongest copy stays (or the one the player opened) and the two weakest ones are used up.
+function mergePlan(list, keepId) {
+  const sorted = list.slice().sort((a, b) => b.lvl - a.lvl || b.xp - a.xp || FINISH_RANK.indexOf(b.finish) - FINISH_RANK.indexOf(a.finish));
+  const keep = sorted.find(c => c.id === keepId) || sorted[0];
+  const used = sorted.filter(c => c !== keep).slice(1 - MERGE_COUNT);
+  const all = [keep, ...used], best = all.reduce((a, c) => c.lvl > a.lvl || (c.lvl === a.lvl && c.xp > a.xp) ? c : a);
+  const result = {...keep, stars: starsOf(keep) + 1, lvl: best.lvl, xp: best.xp,
+    finish: all.map(c => c.finish).sort((a, b) => FINISH_RANK.indexOf(b) - FINISH_RANK.indexOf(a))[0],
+    worth: all.reduce((sum, c) => sum + sellPrice(c), 0)};
+  return {keep, used, result};
+}
+function applyMerge({keep, used, result}) {
+  const gone = new Set(used.map(c => c.id));
+  Object.assign(keep, result);
+  S.cards = S.cards.filter(c => !gone.has(c.id));
+  S.team = [...new Set(S.team.map(id => gone.has(id) ? keep.id : id))];
+  gone.forEach(id => picked.delete(id));
+}
+function mergeButton(c) {
+  if (starsOf(c) >= MAX_STARS) return '<div class="muted">Maximum stars reached</div>';
+  const have = S.cards.filter(x => mergeKey(x) === mergeKey(c)).length;
+  return have >= MERGE_COUNT ? `<button class="btn" data-mergecard="${c.id}">Merge ${MERGE_COUNT} → ${'★'.repeat(starsOf(c) + 1)}</button>`
+    : `<div class="muted">Merge: you have ${have} of ${MERGE_COUNT} copies${starsOf(c) ? ` with ${starText(c)}` : ''}</div>`;
+}
+function mergePreview(id) {
+  const c = S.cards.find(x => x.id === id); if (!c) return;
+  const list = S.cards.filter(x => mergeKey(x) === mergeKey(c));
+  if (list.length < MERGE_COUNT || starsOf(c) >= MAX_STARS) return;
+  const {used, result} = mergePlan(list, id), before = stats(c), after = stats(result);
+  openModal(`<h2>Merge ${byId(c.sp).name}</h2><div class="big">${cardHTML(result)}</div>
+    <div>HP ${before.hp} → <b>${after.hp}</b> · DEF ${before.def} → <b>${after.def}</b> · ATK ${before.pow} → <b>${after.pow}</b></div>
+    <div class="muted">Used up: ${used.map(u => `Lv ${u.lvl} ${FINISHES[u.finish].name}`).join(' and ')}</div>
+    <div class="row center"><button class="btn" data-mergedo="${id}">Merge</button><button class="btn alt" data-act="close">Cancel</button></div>`);
+}
+function mergeNow(id) {
+  const c = S.cards.find(x => x.id === id); if (!c) return;
+  const list = S.cards.filter(x => mergeKey(x) === mergeKey(c));
+  if (list.length < MERGE_COUNT || starsOf(c) >= MAX_STARS) return;
+  applyMerge(mergePlan(list, id)); save();
+  showCard(id);
+  toast(`${byId(c.sp).name} is now ${starText(c)}`);
+}
+function mergeList() {
+  const groups = mergeGroups(), view = paginate('merge', groups, 10);
+  openModal(`<h2>Merge duplicates</h2>
+    <p class="muted">${MERGE_COUNT} copies of the same creature with the same stars become one card with one more star (+${STAR_BONUS * 100}% stats). The best level and finish are kept.</p>
+    ${groups.length ? `<button class="btn" data-act="mergeall">Merge all</button><div class="mergelist">${view.items.map(list => {
+      const c = list[0], sp = byId(c.sp);
+      return `<div class="mergerow"><img src="${creatureArt(sp)}" alt=""><div><b>${sp.name}</b>
+        <small>${RARITIES[sp.rarity].name} · ${list.length} copies</small><small class="stars">${starText(c) || 'no stars'} → ${'★'.repeat(starsOf(c) + 1)}</small></div>
+        <button class="btn" data-mergerow="${mergeKey(c)}">Merge</button></div>`;
+    }).join('')}</div>${view.pager}` : `<p>Nothing to merge yet. You need ${MERGE_COUNT} copies of the same creature.</p>`}
+    <button class="btn alt" data-act="close">Close</button>`);
+}
+function mergeRow(key) {
+  const list = S.cards.filter(c => mergeKey(c) === key);
+  if (list.length < MERGE_COUNT) return;
+  const plan = mergePlan(list);
+  applyMerge(plan); save(); mergeList(); render();
+  toast(`${byId(plan.keep.sp).name} is now ${starText(plan.keep)}`);
+}
+function mergeAll() {
+  let count = 0;
+  // new stars can complete another group, so look again until nothing is left
+  for (let groups = mergeGroups(); groups.length; groups = mergeGroups()) {
+    groups.forEach(list => {
+      const rest = list.slice();
+      while (rest.length >= MERGE_COUNT) {
+        const plan = mergePlan(rest);
+        applyMerge(plan); count++;
+        [plan.keep, ...plan.used].forEach(c => rest.splice(rest.indexOf(c), 1));
+      }
+    });
+  }
+  save(); mergeList(); render();
+  toast(`Done: ${count} merges`);
 }
 
 /* ---------- battle ---------- */
@@ -528,6 +625,8 @@ const actions = {
     sell([...picked]); picked.clear(); sellMode = false; render();
     toast(`Sold ${count} for 🪙${S.coins - before}`);
   },
+  mergelist() { pages.merge = 0; mergeList(); },
+  mergeall: mergeAll,
   pickteam() { pages.team = 0; teamPicker(); },
   best() {
     S.team = S.cards.slice().sort((a, b) => power(b) - power(a)).slice(0, 3).map(c => c.id);
@@ -595,6 +694,7 @@ document.addEventListener('click', e => {
     const key = d.page;
     pages[key] = Number(d.to);
     if (key === 'team') { teamPicker(); $('#modal').scrollTop = 0; }
+    else if (key === 'merge') { mergeList(); $('#modal').scrollTop = 0; }
     else if (key === 'trade') { tradePicker(); $('#modal').scrollTop = 0; }
     else {
       render();
@@ -614,6 +714,9 @@ document.addEventListener('click', e => {
     S.coins -= p.price; S.packs[p.id] = (S.packs[p.id] || 0) + 1;
     save(); render(); toast(`${p.name} added to your inventory`);
   }
+  else if (d.mergecard) mergePreview(Number(d.mergecard));
+  else if (d.mergedo) mergeNow(Number(d.mergedo));
+  else if (d.mergerow) mergeRow(d.mergerow);
   else if (d.card) {
     const id = Number(d.card);
     if (sellMode) { picked.has(id) ? picked.delete(id) : picked.add(id); render(); }
