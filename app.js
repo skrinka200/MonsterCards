@@ -37,7 +37,7 @@ const restockText = () => {
 /* ---------- save ---------- */
 function freshSave() {
   return {name:'Trainer', avatar:'nature0', coins:300, packs:{basic:2}, cards:[], seen:[], team:[],
-    nextId:1, lastGift:'', accountId:null, accountEmail:'', cloudRev:0, dirty:false, theme:'light', tradeKnownCoins:null, duelCode:'', stats:{opened:0, wins:0, losses:0, pvpWins:0, pvpLosses:0}};
+    nextId:1, lastGift:'', theme:'light', tradeKnownCoins:null, duelCode:'', stats:{opened:0, wins:0, losses:0, pvpWins:0, pvpLosses:0}};
 }
 function cleanSave(raw) {
   const d = freshSave();
@@ -58,10 +58,7 @@ let tradeLoading = false;
 let pendingListingCard = null;
 async function ensureTradeAccount() {
   if (!tradeClient) throw new Error('Supabase client is not configured');
-  // Never trade with an outdated game: load a newer one from the account first.
-  if (S.accountId && await sync()) throw new Error('Your game was updated from another device. Try again.');
   let {data:{session}} = await tradeClient.auth.getSession();
-  if (S.accountId && session?.user?.id !== S.accountId) throw new Error('Please log in again on the Account tab.');
   if (!session) {
     const result = await tradeClient.auth.signInAnonymously();
     if (result.error) throw result.error;
@@ -85,10 +82,6 @@ async function syncTradeWallet() {
   catch(error) { toast(tradeError(error)); }
 }
 function save() {
-  if (S.accountId) { S.dirty = true; changes++; scheduleSync(); }
-  persist();
-}
-function persist() {
   try { localStorage.setItem(KEY, JSON.stringify(S)); }
   catch (e) { toast('Could not save the game in this browser'); }
   $('#coins').textContent = S.coins;
@@ -277,7 +270,6 @@ const screens = {
     const best = S.cards.slice().sort((a, b) => power(b) - power(a))[0];
     const col = paginate('col', SPECIES.slice().sort((a, b) => a.rarity - b.rarity), COLLECTION_SIZE);
     return `<h2>Account</h2>
-      ${accountPanel()}
       <div class="panel profile"><img class="avatar" src="${creatureArt(byId(S.avatar) || SPECIES[0])}" alt="Avatar">
         <div><input type="text" id="name" maxlength="16" value="${esc(S.name)}" aria-label="Player name">
         <div class="muted">Tap a discovered creature in the collection to make it your avatar.</div></div></div>
@@ -665,7 +657,6 @@ async function buyTradeListing(id) {
 }
 async function cancelTradeListing(id) {
   try {
-    await ensureTradeAccount();
     const {data:item, error:readError} = await tradeClient.from('trade_listings').select('card').eq('id',id).eq('status','listed').single();
     if (readError) throw readError;
     const {data, error} = await tradeClient.rpc('trade_cancel', {p_listing:Number(id)});
@@ -713,14 +704,13 @@ const actions = {
     try {
       const data = JSON.parse(decodeURIComponent(escape(atob($('#backup').value.trim()))));
       if (!Array.isArray(data.cards)) throw new Error('bad');
-      const {accountId, accountEmail, cloudRev} = S;
-      S = cleanSave(data); Object.assign(S, {accountId, accountEmail, cloudRev, tradeKnownCoins: null}); save(); closeModal(); toast('Save loaded');
+      S = cleanSave(data); S.tradeKnownCoins = null; save(); closeModal(); toast('Save loaded');
     } catch (e) { toast('That save code is not valid'); }
   },
   reset() {
     if (!confirm('Delete all cards and coins and start again?')) return;
-    const {theme, accountId, accountEmail, cloudRev} = S;
-    S = freshSave(); Object.assign(S, {theme, accountId, accountEmail, cloudRev}); save(); closeModal();
+    const theme = S.theme;
+    S = freshSave(); S.theme = theme; save(); closeModal();
   }
 };
 let draggingCard = null, suppressCardClick = false;
