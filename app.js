@@ -533,11 +533,19 @@ function teamPicker() {
     <button class="btn" data-act="close">Done</button>`);
   document.querySelectorAll('#modal [data-card]').forEach(el => { el.dataset.team = el.dataset.card; delete el.dataset.card; });
 }
+// Turn based: you pick Attack, Defend or Ability. The enemy's next move is shown before you choose.
+const ENERGY_MAX = 4, ABILITY_COST = 2;
+let battleMove = null;
+function foeChoice(f) {
+  const r = Math.random();
+  if (f.energy >= ABILITY_COST && r < 0.65) return 'ability';
+  return r > 0.8 ? 'defend' : 'attack';
+}
 function fight(i) {
   const A = ARENAS[i], run = ++battleRun;
   const mine = S.team.map(id => S.cards.find(c => c.id === id)).filter(Boolean);
   if (!mine.length) return;
-  const make = c => ({c, sp: byId(c.sp), max: stats(c).hp, hp: stats(c).hp});
+  const make = c => ({c, sp: byId(c.sp), max: stats(c).hp, hp: stats(c).hp, energy: 1});
   const me = mine.map(make);
   const foe = Array.from({length: A.size}, (_, index) => {
     const boss = A.boss && index === A.size - 1;
@@ -545,35 +553,52 @@ function fight(i) {
     return make({sp:sp.id, lvl:boss ? A.lvl[1] : rnd(...A.lvl), finish:boss ? 'shiny' : 'normal'});
   });
   openModal(`<h2>${A.name}</h2><div class="arena"><div id="me"></div><b>VS</b><div id="foe"></div></div>
-    <div class="log" id="log">Get ready!</div><div class="row center" id="bbtn">
-    <button class="btn alt" data-act="close">Run away</button></div>`);
-  let myTurn = Math.random() < 0.5;
+    <div class="intent" id="intent"></div><div class="log" id="log">Choose your move.</div>
+    <div class="moves" id="moves"></div><div class="row center" id="bbtn"><button class="btn alt" data-act="close">Run away</button></div>`);
+  let a = 0, b = 0, busy = false, next = foeChoice(foe[0]);
   const draw = (side, f, left) => {
     $('#' + side).innerHTML = `${cardHTML(f.c)}<div class="hpbar"><i style="width:${100 * f.hp / f.max}%"></i></div>
-      <small>HP ${f.hp}/${f.max} · ${left} left</small>`;
+      <small>HP ${f.hp}/${f.max} · ${left} left</small>
+      <div class="energy" title="Energy">${'⚡'.repeat(f.energy)}<span>${'⚡'.repeat(ENERGY_MAX - f.energy)}</span></div>`;
   };
-  let a = 0, b = 0, timer;
-  draw('me', me[0], me.length); draw('foe', foe[0], foe.length);
-  function step() {
-    if (run !== battleRun) return;
-    if (a >= me.length || b >= foe.length) return finish();
-    const att = myTurn ? me[a] : foe[b], tgt = myTurn ? foe[b] : me[a];
+  const drawAll = () => { if (a < me.length) draw('me', me[a], me.length - a); if (b < foe.length) draw('foe', foe[b], foe.length - b); };
+  function drawMoves() {
+    const f = me[a], g = foe[b];
+    const button = (move, icon, name, hint, off) => `<button class="move ${move}" data-move="${move}" ${busy || off ? 'disabled' : ''}><b>${icon} ${name}</b><small>${hint}</small></button>`;
+    $('#moves').innerHTML = button('attack', '⚔️', 'Attack', '+1 ⚡') + button('defend', '🛡️', 'Defend', 'blocks 70% · +1 ⚡')
+      + button('ability', '✨', esc(f.sp.ability), `strong hit · costs ${ABILITY_COST} ⚡`, f.energy < ABILITY_COST);
+    $('#intent').innerHTML = `Enemy <b>${g.sp.name}</b> will: ${next === 'attack' ? '⚔️ Attack' : next === 'defend' ? '🛡️ Defend' : `✨ ${esc(g.sp.ability)}`}`;
+  }
+  // One card acts. Returns the line for the log.
+  function act(att, tgt, move, guarded, side) {
+    if (move === 'defend') { att.energy = Math.min(ENERGY_MAX, att.energy + 1); return `<b>${att.sp.name}</b> defends`; }
+    const special = move === 'ability';
+    att.energy = special ? att.energy - ABILITY_COST : Math.min(ENERGY_MAX, att.energy + 1);
     const strong = ELEMENTS[att.sp.el].strong.includes(tgt.sp.el);
     const weak = !strong && ELEMENTS[tgt.sp.el].strong.includes(att.sp.el);
-    const raw = stats(att.c).pow * (strong ? 1.5 : weak ? 0.75 : 1) * (0.85 + Math.random() * 0.3);
-    const dmg = Math.max(4, Math.round(raw * 60 / (60 + stats(tgt.c).def)));
+    const raw = stats(att.c).pow * (special ? 1.8 : 1) * (strong ? 1.5 : weak ? 0.75 : 1) * (0.85 + Math.random() * 0.3);
+    const dmg = Math.max(2, Math.round(raw * 60 / (60 + stats(tgt.c).def) * (guarded ? 0.3 : 1)));
     tgt.hp = Math.max(0, tgt.hp - dmg);
-    const side = myTurn ? 'foe' : 'me';
-    draw(side, tgt, myTurn ? foe.length - b : me.length - a);
     $('#' + side).classList.remove('hit'); void $('#' + side).offsetWidth; $('#' + side).classList.add('hit');
-    $('#log').innerHTML = `<b>${att.sp.name}</b> uses ${att.sp.ability}: −${dmg}${strong ? ' · Super effective!' : weak ? ' · Not very effective' : ''}`;
-    if (tgt.hp === 0) {
-      if (myTurn) { if (++b < foe.length) draw('foe', foe[b], foe.length - b); }
-      else if (++a < me.length) draw('me', me[a], me.length - a);
-    }
-    myTurn = !myTurn;
-    timer = setTimeout(step, 750);
+    return `<b>${att.sp.name}</b> ${special ? `uses ${att.sp.ability}` : 'attacks'}: −${dmg}${guarded ? ' · Blocked' : ''}${strong ? ' · Super effective!' : weak ? ' · Not very effective' : ''}`;
   }
+  const wait = ms => new Promise(done => setTimeout(done, ms));
+  battleMove = async move => {
+    if (run !== battleRun || busy || a >= me.length || b >= foe.length) return;
+    const f = me[a], g = foe[b], answer = next;
+    if (move === 'ability' && f.energy < ABILITY_COST) return;
+    busy = true; drawMoves();
+    $('#log').innerHTML = act(f, g, move, answer === 'defend', 'foe'); drawAll();
+    await wait(800); if (run !== battleRun) return;
+    if (g.hp === 0) {
+      $('#log').innerHTML = `<b>${g.sp.name}</b> is knocked out!`; b++;
+    } else {
+      $('#log').innerHTML = act(g, f, answer, move === 'defend', 'me'); drawAll();
+      if (f.hp === 0) { await wait(800); if (run !== battleRun) return; $('#log').innerHTML = `<b>${f.sp.name}</b> is knocked out!`; a++; }
+    }
+    if (a >= me.length || b >= foe.length) return finish();
+    next = foeChoice(foe[b]); busy = false; drawAll(); drawMoves();
+  };
   function finish() {
     const won = b >= foe.length;
     const coins = won ? A.coins : 10, xp = won ? A.xp : Math.round(A.xp / 6);
@@ -588,10 +613,11 @@ function fight(i) {
       if (c.lvl > from) ups.push(`${byId(c.sp).name} → Lv ${c.lvl}`);
     });
     save();
+    $('#moves').innerHTML = ''; $('#intent').innerHTML = '';
     $('#log').innerHTML = `<h2>${won ? '🏆 Victory!' : '💀 Defeat'}</h2>+🪙${coins} · +${xp} XP${ups.length ? '<br>⬆️ ' + ups.join(', ') : ''}`;
     $('#bbtn').innerHTML = `<button class="btn" data-fight="${i}">Fight again</button><button class="btn alt" data-act="close">Close</button>`;
   }
-  timer = setTimeout(step, 800);
+  drawAll(); drawMoves();
 }
 
 /* ---------- settings ---------- */
@@ -937,6 +963,7 @@ document.addEventListener('click', e => {
     if (card) { const price = sellPrice(card); sell([card.id]); closeModal(); toast(`Sold for 🪙${price}`); }
   }
   else if (d.fight) fight(Number(d.fight));
+  else if (d.move) battleMove?.(d.move);
   else if (d.avatar) {
     if (!S.seen.includes(d.avatar)) return toast('Not discovered yet');
     S.avatar = d.avatar; save(); render();
