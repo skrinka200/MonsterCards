@@ -98,17 +98,28 @@ function cardHTML(c) {
     <div class="abil"><b><span>${sp.ability}</span><span>${s.pow}</span></b><small>${E.name} ability · ${FINISHES[c.finish].name}</small></div>
   </div></div>`;
 }
-function slotHTML(c, extra = '') {
-  const sp = byId(c.sp);
-  return `<button class="slot ${c.finish} ${extra}" data-card="${c.id}" draggable="true" style="--r:${RARITIES[sp.rarity].color}"
-    title="${sp.name} · Lv ${c.lvl} · ${FINISHES[c.finish].name}">
-    <img src="${creatureArt(sp)}" alt="${sp.name}"><span class="el">${ELEMENTS[sp.el].icon}</span><span class="tag">${c.lvl}</span><span class="rar"></span></button>`;
+function tileHTML(c, extra = '') {
+  const sp = byId(c.sp), E = ELEMENTS[sp.el], R = RARITIES[sp.rarity], s = stats(c);
+  const finish = c.finish === 'normal' ? '' : `<span class="finish">${c.finish === 'shiny' ? '✨ ' : ''}${FINISHES[c.finish].name}</span>`;
+  return `<button class="tile ${c.finish} ${extra}" data-card="${c.id}" draggable="true" style="--r:${R.color};--bg-el:${E.bg}">
+    <span class="pic"><img src="${creatureArt(sp)}" alt="">
+      <span class="el" title="${E.name}">${E.icon}</span><span class="lvl">Lv ${c.lvl}</span>${finish}
+      ${S.team.includes(c.id) ? '<span class="inteam">Team</span>' : ''}</span>
+    <span class="info"><b>${sp.name}</b><span class="rarity">${R.name}</span>
+      <span class="nums"><span title="HP">❤️${s.hp}</span><span title="Defense">🛡️${s.def}</span><span title="Attack">⚔️${s.pow}</span></span></span>
+  </button>`;
 }
-function emptySlots(used) {
-  const view = $('#view');
-  const cols = Math.max(4, Math.floor((Math.min(view.clientWidth - 28, 860) - 20) / 64));
-  const total = Math.max(cols * 6, Math.ceil(used / cols) * cols);
-  return '<div class="slot"></div>'.repeat(total - used);
+const SORTS = {manual:'My order', new:'Newest', rarity:'Rarity', element:'Element', level:'Level', power:'Power'};
+// Rarity and element sorting also split the cards into titled groups.
+function tileGroups(cards) {
+  const tiles = list => `<div class="tiles">${list.map(c => tileHTML(c, picked.has(c.id) ? 'picked' : '')).join('')}</div>`;
+  if (sort !== 'rarity' && sort !== 'element') return tiles(cards);
+  const key = c => sort === 'rarity' ? byId(c.sp).rarity : byId(c.sp).el;
+  return [...new Set(cards.map(key))].map(k => {
+    const list = cards.filter(c => key(c) === k);
+    const label = sort === 'rarity' ? `<i style="background:${RARITIES[k].color}"></i>${RARITIES[k].name}` : `${ELEMENTS[k].icon} ${ELEMENTS[k].name}`;
+    return `<h4 class="group">${label}<span>${list.length}</span></h4>${tiles(list)}`;
+  }).join('');
 }
 let toastTimer;
 function toast(msg) {
@@ -138,32 +149,32 @@ const picked = new Set();
 
 const screens = {
   inventory() {
-    const packs = filter === 'all' || filter === 'packs' ? PACKS.filter(p => S.packs[p.id] > 0) : [];
-    let cards = filter === 'packs' ? [] : S.cards.slice();
-    if (ELEMENTS[filter]) cards = cards.filter(c => byId(c.sp).el === filter);
+    const packs = PACKS.filter(p => S.packs[p.id] > 0);
+    const count = el => S.cards.filter(c => byId(c.sp).el === el).length;
+    if (filter !== 'all' && !count(filter)) filter = 'all';
+    const cards = S.cards.filter(c => filter === 'all' || byId(c.sp).el === filter);
     const order = {
       manual: (a, b) => S.cards.indexOf(a) - S.cards.indexOf(b),
       new: (a, b) => b.id - a.id,
       rarity: (a, b) => byId(b.sp).rarity - byId(a.sp).rarity || power(b) - power(a),
+      element: (a, b) => Object.keys(ELEMENTS).indexOf(byId(a.sp).el) - Object.keys(ELEMENTS).indexOf(byId(b.sp).el) || power(b) - power(a),
       level: (a, b) => b.lvl - a.lvl,
       power: (a, b) => power(b) - power(a)
     };
     cards.sort(order[sort]);
-    const chip = (k, label) => `<button class="${filter === k ? 'on' : ''}" data-filter="${k}" aria-label="${k}">${label}</button>`;
-    return `<h2>Inventory</h2>
-      <div class="chips">${chip('all', 'All')}${chip('packs', '📦 Packs')}${chip('cards', '🃏 Cards')}
-        ${Object.entries(ELEMENTS).map(([k, e]) => chip(k, e.icon)).join('')}</div>
-      <div class="row" style="margin-bottom:10px">
-        <label>Sort <select id="sort">${['manual','new','rarity','level','power'].map(k => `<option ${k === sort ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
-        <button class="btn alt" data-act="sellmode">${sellMode ? 'Cancel' : 'Sell several'}</button>
-        ${sellMode ? `<button class="btn" data-act="sellpicked" ${picked.size ? '' : 'disabled'}>Sell ${picked.size} for 🪙${S.cards.filter(c => picked.has(c.id)).reduce((a, c) => a + sellPrice(c), 0)}</button>` : ''}
-      </div>
-      <div class="grid">
-        ${packs.map(p => `<button class="slot pack" data-pack="${p.id}" title="${p.name}"><img src="${packArt(p)}" alt="${p.name}"><span class="tag">${S.packs[p.id]}</span></button>`).join('')}
-        ${cards.map(c => slotHTML(c, picked.has(c.id) ? 'picked' : '')).join('')}
-        ${emptySlots(packs.length + cards.length)}
-      </div>
-      <p class="muted" style="margin-top:8px">Drag cards to move them (use Manual sort to keep your order). Tap a card to see it. Cards: ${S.cards.length}</p>`;
+    const chip = (k, label, n) => `<button class="${filter === k ? 'on' : ''}" data-filter="${k}">${label} <small>${n}</small></button>`;
+    const total = S.cards.filter(c => picked.has(c.id)).reduce((a, c) => a + sellPrice(c), 0);
+    return `${packs.length ? `<section class="inv-packs"><h2>Packs</h2><div class="packlist">${packs.map(p => `<button class="packrow" data-pack="${p.id}">
+        <img src="${packArt(p)}" alt=""><span><b>${p.name}</b><span class="muted">${p.cards} cards · you have ${S.packs[p.id]}</span></span><span class="go">Open</span></button>`).join('')}</div></section>` : ''}
+      <div class="inv-head"><h2>Cards <span class="muted">${S.cards.length}</span></h2>
+        ${S.cards.length ? `<label>Sort <select id="sort">${Object.entries(SORTS).map(([k, n]) => `<option value="${k}" ${k === sort ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+        <button class="btn alt" data-act="sellmode">${sellMode ? 'Cancel' : 'Sell'}</button>` : ''}</div>
+      ${S.cards.length ? `<div class="chips filters">${chip('all', 'All', S.cards.length)}
+        ${Object.entries(ELEMENTS).filter(([k]) => count(k)).map(([k, e]) => chip(k, `${e.icon} ${e.name}`, count(k))).join('')}</div>
+        ${tileGroups(cards)}
+        <p class="muted" style="margin-top:12px">${sellMode ? 'Tap the cards you want to sell.' : sort === 'manual' ? 'Tap a card to see it. Drag cards to change their order.' : 'Tap a card to see it.'}</p>`
+      : `<div class="panel empty"><p>You have no cards yet.</p>${packs.length ? '<p class="muted">Open a pack above to get your first ones.</p>' : '<button class="btn" data-tab="shop">Go to shop</button>'}</div>`}
+      ${sellMode ? `<div class="sellbar"><b>${picked.size} selected</b><button class="btn" data-act="sellpicked" ${picked.size ? '' : 'disabled'}>Sell for 🪙${total}</button></div>` : ''}`;
   },
   shop() {
     const ready = S.lastGift !== new Date().toDateString();
@@ -309,7 +320,7 @@ const ARENAS = [
 function teamPicker() {
   const list = S.cards.slice().sort((a, b) => power(b) - power(a));
   openModal(`<h2>Choose team (${S.team.length}/3)</h2>
-    ${list.length ? `<div class="grid" style="width:100%">${list.map(c => slotHTML(c, S.team.includes(c.id) ? 'picked' : '')).join('')}</div>`
+    ${list.length ? `<div class="tiles">${list.map(c => tileHTML(c, S.team.includes(c.id) ? 'picked' : '')).join('')}</div>`
       : '<p>You have no cards yet. Open a pack first.</p>'}
     <button class="btn" data-act="close">Done</button>`);
   document.querySelectorAll('#modal [data-card]').forEach(el => { el.dataset.team = el.dataset.card; delete el.dataset.card; });
@@ -411,7 +422,7 @@ async function listTradeCard() {
   try { await ensureTradeAccount(); }
   catch (error) { return toast(tradeError(error)); }
   openModal(`<h2>Choose a card to list</h2><p class="muted">The card is removed from your local collection until it is bought or you cancel the listing.</p>
-    <div class="grid" style="width:100%">${S.cards.map(c => slotHTML(c)).join('')}</div><button class="btn alt" data-act="close">Cancel</button>`);
+    <div class="tiles">${S.cards.map(c => tileHTML(c)).join('')}</div><button class="btn alt" data-act="close">Cancel</button>`);
   document.querySelectorAll('#modal [data-card]').forEach(el => { el.dataset.marketcard = el.dataset.card; delete el.dataset.card; });
 }
 async function submitTradeListing(id) {
@@ -509,7 +520,7 @@ const actions = {
 };
 let draggingCard = null, suppressCardClick = false;
 document.addEventListener('dragstart', e => {
-  const card = e.target.closest('#view .grid [data-card]');
+  const card = e.target.closest('#view .tiles [data-card]');
   if (!card || tab !== 'inventory' || sellMode) { e.preventDefault(); return; }
   draggingCard = Number(card.dataset.card);
   card.classList.add('dragging');
@@ -517,15 +528,15 @@ document.addEventListener('dragstart', e => {
   e.dataTransfer.setData('text/plain', String(draggingCard));
 });
 document.addEventListener('dragend', e => {
-  const card = e.target.closest('#view .grid [data-card]');
+  const card = e.target.closest('#view .tiles [data-card]');
   if (card) card.classList.remove('dragging');
   draggingCard = null;
 });
 document.addEventListener('dragover', e => {
-  if (draggingCard !== null && e.target.closest('#view .grid [data-card]')) e.preventDefault();
+  if (draggingCard !== null && e.target.closest('#view .tiles [data-card]')) e.preventDefault();
 });
 document.addEventListener('drop', e => {
-  const target = e.target.closest('#view .grid [data-card]');
+  const target = e.target.closest('#view .tiles [data-card]');
   if (!target || draggingCard === null) return;
   e.preventDefault();
   const from = S.cards.findIndex(c => c.id === draggingCard);
@@ -583,7 +594,6 @@ document.addEventListener('change', e => {
   if (e.target.id === 'sort') { sort = e.target.value; render(); }
   if (e.target.id === 'name') { S.name = e.target.value.trim() || 'Trainer'; save(); }
 });
-window.addEventListener('resize', () => { if (tab === 'inventory' && $('#modal')?.classList.contains('hidden')) render(); });
 
 render();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('service-worker.js').catch(() => {});
