@@ -1,6 +1,6 @@
 'use strict';
 const KEY = 'wildlings-save-v1';
-const MAX_LEVEL = 999;
+const MAX_LEVEL = 50;
 const MAX_STARS = 3, MERGE_COUNT = 3, STAR_BONUS = 0.2;
 const starsOf = c => Math.min(MAX_STARS, Math.max(0, Math.floor(Number(c.stars) || 0)));
 const starText = c => '★'.repeat(starsOf(c));
@@ -284,7 +284,7 @@ const screens = {
         <button class="btn" data-act="gift" ${ready ? '' : 'disabled'}>${ready ? 'Claim' : 'Tomorrow'}</button></div>
       <p class="muted restock">New stock in <b id="restock">${restockText()}</b></p>
       ${[['Classic packs', false], ['Element packs', true]].map(([title, themed]) => `<h3>${title}</h3>
-      <div class="shop">${PACKS.filter(p => !!p.els === themed).sort((x, y) => x.price - y.price).map(p => `<div class="panel product">
+      <div class="shop">${PACKS.filter(p => !p.drop && !!p.els === themed).sort((x, y) => x.price - y.price).map(p => `<div class="panel product">
         <div class="product-art" style="--p:${p.c[0]}"><img src="${packArt(p)}" alt=""></div>
         <b class="product-name">${p.name}</b><div class="muted">${p.cards} cards · Lv ${p.lvl[0]}–${p.lvl[1]}</div>
         ${p.els ? `<div class="muted">${p.els.map(k => `${ELEMENTS[k].icon} ${ELEMENTS[k].name}`).join(' · ')}</div>` : ''}
@@ -322,7 +322,7 @@ const screens = {
         return `<div class="route ${a.boss ? 'boss' : ''}"><span class="route-ico">${a.name.slice(0, gap)}</span>
           <div class="route-info"><b>${a.name.slice(gap + 1)}${a.boss ? ' <em>Boss</em>' : ''}</b>
           <small>${a.boss ? 'Boss duel' : `${a.size} opponents`} · Lv ${a.lvl[0]}–${a.lvl[1]}</small>
-          <small class="reward">🪙${a.coins} · ${a.xp} XP</small></div>
+          <small class="reward">🪙${a.coins} · ${a.xp} XP</small>${i === ARENAS.length - 1 ? `<small class="reward">🎁 ${VAULT_CHANCE * 100}% drop: 100-card pack</small>` : ''}</div>
           <button class="btn" data-fight="${i}" ${team.length ? '' : 'disabled'}>Fight</button></div>`;
       }).join('')}</div>
       <h3>Element strengths <span class="muted">1.5× damage</span></h3>
@@ -588,6 +588,8 @@ function mergeAll() {
 }
 
 /* ---------- battle ---------- */
+// Chance to get the 100-card pack for a win on the last route: 0.001 = 0.1 %.
+const VAULT_CHANCE = 0.001;
 const ARENAS = [
   {name:'🌱 Training Meadow', lvl:[1,3],   odds:[100,0,0,0,0], size:2, coins:40,  xp:30},
   {name:'🌲 Deep Forest',     lvl:[4,9],   odds:[30,60,10,0,0], size:3, coins:90,  xp:60},
@@ -684,6 +686,8 @@ function fight(i) {
     const coins = won ? A.coins : 10, xp = won ? A.xp : Math.round(A.xp / 6);
     S.coins += coins;
     S.stats[won ? 'wins' : 'losses']++;
+    const dropped = won && i === ARENAS.length - 1 && Math.random() < VAULT_CHANCE;
+    if (dropped) S.packs.vault = (S.packs.vault || 0) + 1;
     const ups = [];
     mine.forEach(c => {
       if (!S.cards.includes(c) || c.lvl >= MAX_LEVEL) return;
@@ -693,9 +697,9 @@ function fight(i) {
       if (c.lvl > from) ups.push(`${byId(c.sp).name} → Lv ${c.lvl}`);
     });
     save();
-    sfx(won ? 'win' : 'lose');
+    sfx(dropped ? 'legend' : won ? 'win' : 'lose');
     $('#moves').innerHTML = ''; $('#intent').innerHTML = '';
-    $('#log').innerHTML = `<h2>${won ? '🏆 Victory!' : '💀 Defeat'}</h2>+🪙${coins} · +${xp} XP${ups.length ? '<br>⬆️ ' + ups.join(', ') : ''}`;
+    $('#log').innerHTML = `<h2>${won ? '🏆 Victory!' : '💀 Defeat'}</h2>+🪙${coins} · +${xp} XP${ups.length ? '<br>⬆️ ' + ups.join(', ') : ''}${dropped ? '<div class="vault-drop">🎉 You got the Worldbreaker Vault with 100 cards! Open it in your inventory.</div>' : ''}`;
     $('#bbtn').innerHTML = `<button class="btn" data-fight="${i}">Fight again</button><button class="btn alt" data-act="close">Close</button>`;
   }
   drawAll(); drawMoves();

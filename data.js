@@ -65,5 +65,7 @@ const PACKS = [
   {id:'wild',    name:'Wild Pack',     cards:6,  price:400, stock:80, max:5,  lvl:[4,12],  odds:[35,40,18,6,1],    shiny:6,  damaged:8,  c:['#b5e68a','#2f7a35'], els:['nature','wind']},
   {id:'storm',   name:'Storm Steel',   cards:6,  price:400, stock:80, max:5,  lvl:[4,12],  odds:[35,40,18,6,1],    shiny:6,  damaged:8,  c:['#ffe58a','#5b6772'], els:['electric','metal']},
   {id:'venom',   name:'Venom Pack',    cards:6,  price:450, stock:70, max:4,  lvl:[5,14],  odds:[30,40,21,7,2],    shiny:7,  damaged:8,  c:['#c6e86a','#5a2f7d'], els:['poison','shadow']},
-  {id:'astral',  name:'Astral Pack',   cards:6,  price:450, stock:70, max:4,  lvl:[5,14],  odds:[30,40,21,7,2],    shiny:7,  damaged:8,  c:['#ffc1e8','#7a2a8c'], els:['psychic','light']}
+  {id:'astral',  name:'Astral Pack',   cards:6,  price:450, stock:70, max:4,  lvl:[5,14],  odds:[30,40,21,7,2],    shiny:7,  damaged:8,  c:['#ffc1e8','#7a2a8c'], els:['psychic','light']},
+  // never sold in the shop: a very rare drop from the last battle route
+  {id:'vault',   name:'Worldbreaker Vault', cards:100, price:100000, drop:true, lvl:[30,50], odds:[0,0,10,40,50], shiny:30, damaged:0, c:['#ffd76a','#5a0f0f']}
 ];
